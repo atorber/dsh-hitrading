@@ -1890,10 +1890,11 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState(null);   // null | 'buy' | 'sell' | 'reset'
       const [sort, setSort] = useState({ key: null, dir: null });
       const [showTrades, setShowTrades] = useState(false);
-      const [intent, setIntent] = useState(null); // { side:'buy'|'sell', symbol, name } 行内按钮预填的意图
+      const [intent, setIntent] = useState(null); // { side:'buy'|'sell'|'cost', symbol, name } 行内按钮预填的意图
+      const [costVal, setCostVal] = useState('');
       const trades = useData(() => (showTrades ? api('portfolio.trades') : Promise.resolve(null)), [showTrades]);
       const data = useData(() => api('portfolio.list'), [], { refreshMs: 15000 });
-      const set = (k) => (e) => { if (k === 'symbol' && intent) setIntent(null); setForm((f) => ({ ...f, [k]: e.target.value })); };
+      const set = (k) => (e) => { if (k === 'symbol' && intent) { setIntent(null); setCostVal(''); } setForm((f) => ({ ...f, [k]: e.target.value })); };
       const trade = async (side) => {
         const code = form.symbol.trim();
         if (!/^\d{6}$/.test(code)) { notifyError('请输入 6 位股票代码'); return; }
@@ -1917,6 +1918,19 @@ window.__ModuleLoader__.load({
         try { await api('portfolio.reset', {}); data.reload(); trades.reload(); notifyOk('模拟仓已重置'); }
         catch (e) { notifyError(e.message); } finally { setBusy(null); }
       };
+      const adjustCost = async () => {
+        const code = (intent?.symbol || form.symbol || '').trim();
+        if (!/^\d{6}$/.test(code)) { notifyError('请输入 6 位股票代码'); return; }
+        const costPrice = Number(costVal);
+        if (!costPrice || costPrice <= 0) { notifyError('请输入有效的新成本价（正数）'); return; }
+        setBusy('cost');
+        try {
+          const r = await api('portfolio.setCost', { symbol: code, costPrice });
+          setIntent(null); setCostVal('');
+          data.reload();
+          notifyOk(`成本价已调整：${r.name || code} ${r.prevCostPrice} → ${r.costPrice}，累计盈亏已按新成本重算`);
+        } catch (e) { notifyError(e.message); } finally { setBusy(null); }
+      };
       const columns = [
         { label: '代码', render: (r) => h('span', { style: { fontWeight: 600 } }, r.symbol) },
         { label: '名称', key: 'name' },
@@ -1933,7 +1947,12 @@ window.__ModuleLoader__.load({
               title: `给 ${r.name || r.symbol} 加仓：预填代码，输入追加股数后点「买入」（成本按加权平均更新）`,
               onClick: () => { setForm({ symbol: r.symbol, shares: '', price: '' }); setIntent({ side: 'buy', symbol: r.symbol, name: r.name }); },
             }, '加仓'),
-            h('button', { className: 'htx-btn htx-btnSm htx-btnDanger', title: `卖出 ${r.name || r.symbol}`, onClick: () => { setForm({ symbol: r.symbol, shares: String(r.shares), price: '' }); setIntent({ side: 'sell', symbol: r.symbol, name: r.name }); } }, '卖出')) },
+            h('button', { className: 'htx-btn htx-btnSm htx-btnDanger', title: `卖出 ${r.name || r.symbol}`, onClick: () => { setForm({ symbol: r.symbol, shares: String(r.shares), price: '' }); setIntent({ side: 'sell', symbol: r.symbol, name: r.name }); } }, '卖出'),
+            h('button', {
+              className: 'htx-btn htx-btnSm',
+              title: `调整 ${r.name || r.symbol} 的成本价（记账修正：累计盈亏按新成本重算，现金与流水不变）`,
+              onClick: () => { setForm({ symbol: r.symbol, shares: '', price: '' }); setCostVal(r.costPrice != null ? String(r.costPrice) : ''); setIntent({ side: 'cost', symbol: r.symbol, name: r.name }); },
+            }, '改成本')) },
       ];
       const items = data.value?.items || [];
       const tp = data.value?.totalPnl;
@@ -1966,8 +1985,18 @@ window.__ModuleLoader__.load({
           tradeBtn('buy', '买入'),
           tradeBtn('sell', '卖出'),
           intent ? h('span', { className: 'htx-intent' },
-            `${intent.side === 'buy' ? '加仓' : '减仓'}：${intent.name || intent.symbol}`,
-            h('button', { className: 'htx-intentX', title: '取消预填', onClick: () => setIntent(null) }, '×')) : null,
+            `${intent.side === 'buy' ? '加仓' : intent.side === 'sell' ? '减仓' : '调成本'}：${intent.name || intent.symbol}`,
+            intent.side === 'cost' ? h('input', {
+              className: 'htx-input', style: { width: 90, marginLeft: 6 },
+              placeholder: '新成本价', title: '输入新成本价（正数）；调整后累计盈亏 =（现价 − 新成本）× 股数',
+              value: costVal, onChange: (e) => setCostVal(e.target.value),
+              onKeyDown: (e) => { if (e.key === 'Enter' && busy == null) adjustCost(); },
+            }) : null,
+            intent.side === 'cost' ? h('button', {
+              className: 'htx-btn htx-btnSm htx-btnPrimary', style: { marginLeft: 6 },
+              disabled: busy != null, onClick: adjustCost,
+            }, busy === 'cost' ? '调整中…' : '确认调整') : null,
+            h('button', { className: 'htx-intentX', title: '取消预填', onClick: () => { setIntent(null); setCostVal(''); } }, '×')) : null,
           h('span', { className: 'htx-meta' },
             `模拟仓 ${items.length} 只`,
             cashV != null ? ` · 可用现金 ${fmt(cashV)}` : '',
@@ -3016,12 +3045,13 @@ POST /api
 { "ok": true, "value": { "items": [ { "symbol":"600519", "name":"贵州茅台", "tier":"trading", "tags":["白酒"] } ], "added": [...], "existed": [...] } }`,
       },
       {
-        op: 'portfolio.buy / sell / list / trades / reset', title: '模拟仓 买卖 / 查持仓 / 流水 / 重置',
+        op: 'portfolio.buy / sell / setCost / list / trades / reset', title: '模拟仓 买卖 / 调成本价 / 查持仓 / 流水 / 重置',
         params: [
-          ['op', 'string', '是', 'portfolio.buy / sell / list / trades / reset'],
-          ['symbol', 'string', 'buy/sell 是', '6 位 A股代码'],
+          ['op', 'string', '是', 'portfolio.buy / sell / setCost / list / trades / reset'],
+          ['symbol', 'string', 'buy/sell/setCost 是', '6 位 A股代码'],
           ['shares', 'number', 'buy/sell 是', '成交股数（正整数）'],
           ['price', 'number', '否', '成交价（元）；留空按实时现价成交'],
+          ['costPrice', 'number', 'setCost 是', '新成本价（正数）；调整后累计盈亏 =（现价 − 新成本）× 股数 重算，现金与流水不变'],
           ['count', 'number', '否', 'trades 返回条数（默认 50，上限 200）'],
           ['keepPositions', 'boolean', '否', 'reset 时是否保留现有持仓（默认 false 清空）'],
         ],
@@ -3037,6 +3067,10 @@ POST /api
 POST /api
 {"op":"portfolio.sell","args":{"symbol":"600519","shares":50}}
 
+# 调整持仓成本价（累计盈亏按新成本重算，现金与流水不变）
+POST /api
+{"op":"portfolio.setCost","args":{"symbol":"600519","costPrice":1400}}
+
 # 成交流水
 GET /api?op=portfolio.trades&count=20
 
@@ -3051,6 +3085,15 @@ POST /api
     "price": 1460.21, "shares": 100, "amount": 146021,
     "cash": 1550782,
     "position": { "shares": 100, "costPrice": 1460.21 }
+  }
+}
+
+// portfolio.setCost
+{
+  "ok": true,
+  "value": {
+    "costAdjusted": true, "symbol": "600519", "name": "贵州茅台",
+    "shares": 100, "costPrice": 1400, "prevCostPrice": 1460.21
   }
 }
 
@@ -3224,8 +3267,8 @@ curl -X POST http://127.0.0.1:8099/api \\
         prompts: ['把 600519 加入自选', '看看我的自选股现在什么情况'],
       },
       {
-        tool: 'hitrading_portfolio', desc: '模拟仓买卖与持仓盈亏（纯本地记账，不接券商）',
-        prompts: ['模拟买入 600519 100股', '卖掉一半 603986', '看看模拟仓的当日盈亏和成交流水'],
+        tool: 'hitrading_portfolio', desc: '模拟仓买卖、调成本价与持仓盈亏（纯本地记账，不接券商）',
+        prompts: ['模拟买入 600519 100股', '卖掉一半 603986', '把 603986 的成本价调成 700', '看看模拟仓的当日盈亏和成交流水'],
       },
       {
         tool: 'hitrading_weibo', desc: '微博监控 + 提取股票（模型解析后写入自选）',
@@ -3391,7 +3434,7 @@ curl -X POST http://127.0.0.1:8099/api \\
         ['快讯', 'A股 7×24 快讯：监管/宏观/行情分类标记、监管动态提醒、只看自选'],
         ['公告', '个股公告：类型分类（业绩/激励/并购/增减持/分红/融资/治理）、按代码查询、一键加自选'],
         ['微博', '微博监控（本地 Weibo Crawler）：博主筛选、互动数、已提取标记，支持「提取股票」写入自选'],
-        ['模拟仓', '带 171 万现金账户的模拟交易：买入/卖出按实时现价成交（可指定价格），实时算当日盈亏、累计盈亏与成交流水'],
+        ['模拟仓', '带 171 万现金账户的模拟交易：买入/卖出按实时现价成交（可指定价格），支持调整持仓成本价（盈亏按新成本重算），实时算当日盈亏、累计盈亏与成交流水'],
         ['选股', '按涨跌幅/成交额/换手/市值排序，叠加市盈率、市值、涨幅、换手区间过滤'],
         ['回测', '双均线/MACD/RSI 策略回测，出权益曲线、收益、回撤、夏普、胜率'],
         ['预警', '设置价格/涨跌幅阈值，交易时段由定时器检查并标记「已触发」'],

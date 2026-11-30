@@ -259,6 +259,16 @@ function renderTradeFill(v) {
   return lines.filter(Boolean).join('\n');
 }
 
+function renderCostAdjusted(v) {
+  const fmtN = (n) => (n == null ? '-' : n);
+  return [
+    `## 模拟仓成本价已调整：${v.symbol} ${v.name}`,
+    `成本价：${fmtN(v.prevCostPrice)} → ${fmtN(v.costPrice)}（持股 ${fmtN(v.shares)} 股）。`,
+    '持仓累计盈亏已按新成本价重算：（现价 − 新成本价）× 股数；现金与成交流水不受影响。',
+    '\n模拟仓为本地记账，不接券商、不构成投资建议。',
+  ].join('\n');
+}
+
 function renderPortfolio(v) {
   const head = v.cash != null
     ? `模拟仓 · 可用现金 ${v.cash}，总资产 ${v.totalAssets ?? '-'}（现金+持仓市值 ${v.totalValue}），初始资金 ${v.initialCash ?? '-'}。\n`
@@ -777,22 +787,23 @@ export function apply(ctx) {
   // 11) 模拟仓
   ctx.tools.register(defineTool({
     name: 'hitrading_portfolio',
-    description: '模拟仓交易与持仓（纯本地记账，不接券商、不下真实订单）：买入/卖出按实时现价成交（可指定价格），带现金账户（初始 171 万）与成交流水；查看实时市值、累计盈亏与当日盈亏（较昨收）。',
+    description: '模拟仓交易与持仓（纯本地记账，不接券商、不下真实订单）：买入/卖出按实时现价成交（可指定价格），支持调整持仓成本价（盈亏按新成本重算），带现金账户（初始 171 万）与成交流水；查看实时市值、累计盈亏与当日盈亏（较昨收）。',
     parameters: {
-      action: { type: 'string', required: true, enum: ['buy', 'sell', 'list', 'trades', 'reset'], description: 'buy 买入 / sell 卖出 / list 查看持仓 / trades 成交流水 / reset 重置模拟仓' },
-      symbol: { type: 'string', description: '6 位 A股代码（buy/sell 必填）' },
+      action: { type: 'string', required: true, enum: ['buy', 'sell', 'setCost', 'list', 'trades', 'reset'], description: 'buy 买入 / sell 卖出 / setCost 调整持仓成本价 / list 查看持仓 / trades 成交流水 / reset 重置模拟仓' },
+      symbol: { type: 'string', description: '6 位 A股代码（buy/sell/setCost 必填）' },
       shares: { type: 'integer', description: '股数（buy/sell 必填，正整数）' },
       price: { type: 'number', description: '成交价（可选，默认按实时现价成交）' },
+      costPrice: { type: 'number', description: '新成本价（setCost 必填，正数；调整后累计盈亏按新成本重算，现金与流水不变）' },
       keepPositions: { type: 'boolean', description: 'reset 时是否保留现有持仓（默认 false 清空）' },
     },
     output: {
       schema: { type: 'json' },
       render: (_a, v) => [{
         type: 'text',
-        text: v.side ? renderTradeFill(v) : (Array.isArray(v.items) && v.items[0]?.side ? renderTrades(v) : renderPortfolio(v)),
+        text: v.costAdjusted ? renderCostAdjusted(v) : (v.side ? renderTradeFill(v) : (Array.isArray(v.items) && v.items[0]?.side ? renderTrades(v) : renderPortfolio(v))),
       }],
     },
-    execute: ({ action, symbol, shares, price, keepPositions }) => runOp(`portfolio.${action}`, { symbol, shares, price, keepPositions }, tables),
+    execute: ({ action, symbol, shares, price, costPrice, keepPositions }) => runOp(`portfolio.${action}`, { symbol, shares, price, costPrice, keepPositions }, tables),
     presentCall: (a) => ({ card: 'generic', title: '模拟仓', rawInput: a }),
   }));
 

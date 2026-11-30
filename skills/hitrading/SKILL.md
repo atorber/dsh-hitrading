@@ -259,9 +259,9 @@ curl -s -X POST http://127.0.0.1:8099/api -H "Content-Type: application/json" \
 
 `list` 返回 `items[]`：`symbol name price pctChange tier tags addedAt pctN`，另含 `counts`（各关注度数量）与 `tagCloud`（各标签数量）。`pctN` 为 `{1,2,3,4,5,10,15,20,30}` 各周期的累计涨跌幅：T-n = 最新价较 T-(n+1) 日收盘（近 n+1 个交易日，如 T-1 为近 2 日累计）。旧数据无 `tier`/`tags` 时视为 `basic`/空。
 
-### 模拟仓（买卖 / 持仓 / 流水）
+### 模拟仓（买卖 / 调成本价 / 持仓 / 流水）
 
-纯本地记账的模拟交易，**不接券商、不下真实订单**。带现金账户（初始 171 万 + 已有持仓按成本价折算为初始投入）。买入/卖出默认按实时现价成交，可指定价格（限价模拟）。面板持仓行末的「加仓」预填代码并清空股数（输入追加股数后点买入，成本按加权平均更新），「卖出」预填代码与全部持股（可改股数部分卖出）。
+纯本地记账的模拟交易，**不接券商、不下真实订单**。带现金账户（初始 171 万 + 已有持仓按成本价折算为初始投入）。买入/卖出默认按实时现价成交，可指定价格（限价模拟）。面板持仓行末的「加仓」预填代码并清空股数（输入追加股数后点买入，成本按加权平均更新），「卖出」预填代码与全部持股（可改股数部分卖出），「改成本」预填当前成本价（修改后确认，累计盈亏按新成本重算）。
 
 ```bash
 # 查询持仓（含现金、总资产、当日盈亏与累计盈亏）
@@ -277,6 +277,10 @@ curl -s -X POST http://127.0.0.1:8099/api -H "Content-Type: application/json" \
 curl -s -X POST http://127.0.0.1:8099/api -H "Content-Type: application/json" \
   -d '{"op":"portfolio.sell","args":{"symbol":"600519","shares":50}}'
 
+# 调整持仓成本价（记账修正：累计盈亏按新成本重算，现金与成交流水不变）
+curl -s -X POST http://127.0.0.1:8099/api -H "Content-Type: application/json" \
+  -d '{"op":"portfolio.setCost","args":{"symbol":"600519","costPrice":1400}}'
+
 # 成交流水（时间倒序，count 默认 50，上限 200）
 curl -s "http://127.0.0.1:8099/api?op=portfolio.trades&count=20"
 
@@ -285,7 +289,7 @@ curl -s -X POST http://127.0.0.1:8099/api -H "Content-Type: application/json" \
   -d '{"op":"portfolio.reset","args":{}}'
 ```
 
-`list` 返回 `items[]`：`symbol name shares costPrice price pctChange marketValue pnl pnlPct dayPnl`，另含 `cash`（可用现金）、`initialCash`、`totalAssets`（现金+持仓市值）、`totalPnl`、`totalValue`、`totalDayPnl`。`dayPnl` =（现价 − 昨收）× 股数，为**当日盈亏**；`pnl` =（现价 − 成本价）× 股数，为**累计盈亏**。`buy`/`sell` 回执含 `side symbol name price shares amount cash position`；买入按加权平均更新成本价。`trades` 返回 `items[]`（`id time side symbol name price shares amount`）。
+`list` 返回 `items[]`：`symbol name shares costPrice price pctChange marketValue pnl pnlPct dayPnl`，另含 `cash`（可用现金）、`initialCash`、`totalAssets`（现金+持仓市值）、`totalPnl`、`totalValue`、`totalDayPnl`。`dayPnl` =（现价 − 昨收）× 股数，为**当日盈亏**；`pnl` =（现价 − 成本价）× 股数，为**累计盈亏**。`buy`/`sell` 回执含 `side symbol name price shares amount cash position`；买入按加权平均更新成本价。`setCost` 回执含 `costAdjusted symbol name shares costPrice prevCostPrice`，调整后 `pnl/pnlPct/totalPnl` 自动按新成本重算，现金与流水不受影响。`trades` 返回 `items[]`（`id time side symbol name price shares amount`）。
 
 ### 预警
 
@@ -350,6 +354,8 @@ class HiTrading:
         return self._post("portfolio.buy", symbol=symbol, shares=shares, price=price)
     def sell(self, symbol, shares, price=None):
         return self._post("portfolio.sell", symbol=symbol, shares=shares, price=price)
+    def set_cost(self, symbol, cost_price):
+        return self._post("portfolio.setCost", symbol=symbol, costPrice=cost_price)
     def trades(self, count=50):      return self._get("portfolio.trades", count=count)["items"]
     def reset_portfolio(self):       return self._post("portfolio.reset")
 
