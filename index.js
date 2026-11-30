@@ -273,6 +273,10 @@ function renderPortfolio(v) {
   const head = v.cash != null
     ? `模拟仓 · 可用现金 ${v.cash}，总资产 ${v.totalAssets ?? '-'}（现金+持仓市值 ${v.totalValue}），初始资金 ${v.initialCash ?? '-'}。\n`
     : '';
+  const notes = [];
+  if (v.items?.some((r) => r.dayBought || r.daySold)) {
+    notes.push('当日盈亏按成交订单分段计算：昨日持仓×(现价−昨收) + 今日买入×(现价−买入价) + 今日卖出×(卖价−昨收)。');
+  }
   const body = renderList(v, '模拟持仓', [
     { label: '代码', render: (r) => r.symbol }, { label: '名称', render: (r) => r.name },
     { label: '持股', render: (r) => r.shares }, { label: '成本价', render: (r) => r.costPrice },
@@ -281,7 +285,7 @@ function renderPortfolio(v) {
     { label: '市值', render: (r) => r.marketValue },
     { label: '累计盈亏', render: (r) => r.pnl }, { label: '累计盈亏%', render: (r) => r.pnlPct },
   ], '模拟仓为空。可先 buy 买入建仓。');
-  return head + body;
+  return head + body + (notes.length ? `\n${notes.join('\n')}` : '');
 }
 
 function renderTrades(v) {
@@ -787,7 +791,7 @@ export function apply(ctx) {
   // 11) 模拟仓
   ctx.tools.register(defineTool({
     name: 'hitrading_portfolio',
-    description: '模拟仓交易与持仓（纯本地记账，不接券商、不下真实订单）：买入/卖出按实时现价成交（可指定价格），支持调整持仓成本价（盈亏按新成本重算），带现金账户（初始 171 万）与成交流水；查看实时市值、累计盈亏与当日盈亏（较昨收）。',
+    description: '模拟仓交易与持仓（纯本地记账，不接券商、不下真实订单）：买入/卖出按实时现价成交（可指定价格），成本价按成交订单摊薄重算（每笔成交后 成本=（累计买入−累计卖出）/当前股数，支持手动调整），带现金账户（初始 171 万）与成交流水；查看实时市值、累计盈亏，以及按成交订单分段计算的当日盈亏（昨日持仓按昨收、今日买入按成交价、今日卖出按卖出价）。',
     parameters: {
       action: { type: 'string', required: true, enum: ['buy', 'sell', 'setCost', 'list', 'trades', 'reset'], description: 'buy 买入 / sell 卖出 / setCost 调整持仓成本价 / list 查看持仓 / trades 成交流水 / reset 重置模拟仓' },
       symbol: { type: 'string', description: '6 位 A股代码（buy/sell/setCost 必填）' },

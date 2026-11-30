@@ -289,7 +289,7 @@ curl -s -X POST http://127.0.0.1:8099/api -H "Content-Type: application/json" \
   -d '{"op":"portfolio.reset","args":{}}'
 ```
 
-`list` 返回 `items[]`：`symbol name shares costPrice price pctChange marketValue pnl pnlPct dayPnl`，另含 `cash`（可用现金）、`initialCash`、`totalAssets`（现金+持仓市值）、`totalPnl`、`totalValue`、`totalDayPnl`。`dayPnl` =（现价 − 昨收）× 股数，为**当日盈亏**；`pnl` =（现价 − 成本价）× 股数，为**累计盈亏**。`buy`/`sell` 回执含 `side symbol name price shares amount cash position`；买入按加权平均更新成本价。`setCost` 回执含 `costAdjusted symbol name shares costPrice prevCostPrice`，调整后 `pnl/pnlPct/totalPnl` 自动按新成本重算，现金与流水不受影响。`trades` 返回 `items[]`（`id time side symbol name price shares amount`）。
+`list` 返回 `items[]`：`symbol name shares costPrice price pctChange marketValue pnl pnlPct dayPnl`，另含 `cash`（可用现金）、`initialCash`、`totalAssets`（现金+持仓市值）、`totalPnl`、`totalValue`、`totalDayPnl`。成本价按成交订单**摊薄重算**：每笔成交后 成本 =（累计买入金额 − 累计卖出金额）/ 当前股数（卖出盈利摊低、亏损摊高），`buy`/`sell` 回执的 `position.costPrice` 即成交后新成本。`dayPnl` 为**当日盈亏**，按成交订单分段计算：昨日持仓×(现价−昨收) + 今日买入×(现价−买入价) + 今日卖出×(卖出价−昨收)，今日买入部分不按昨收基准；当日有成交的持仓额外带 `dayBought` / `daySold` / `dayAvgBuy` / `dayAvgSell`。`pnl` =（现价 − 成本价）× 股数，为**累计盈亏**（摊薄口径）。`setCost` 回执含 `costAdjusted symbol name shares costPrice prevCostPrice`，调整后 `pnl/pnlPct/totalPnl` 自动按新成本重算，现金与流水不受影响。`trades` 返回 `items[]`（`id time side symbol name price shares amount`）。
 
 ### 预警
 

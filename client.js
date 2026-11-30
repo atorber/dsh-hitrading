@@ -621,7 +621,7 @@ window.__ModuleLoader__.load({
             columns.map((c, j) => {
               const cell = c.render ? c.render(r) : fmt(r[c.key]);
               const num = c.align === 'right' ? ' htx-num' : '';
-              return h('td', { key: j, className: (c.className ? c.className(r) : '') + num || undefined }, cell);
+              return h('td', { key: j, className: (c.className ? c.className(r) : '') + num || undefined, title: c.cellTitle ? (c.cellTitle(r) || undefined) : undefined }, cell);
             })))));
     }
 
@@ -1938,7 +1938,8 @@ window.__ModuleLoader__.load({
         { label: '成本价', key: 'costPrice', align: 'right' },
         { label: '现价', key: 'price', align: 'right' },
         { label: '最新涨跌幅', headerTitle: '当日涨跌幅（现价 vs 昨收）', render: (r) => (r.pctChange == null ? '-' : `${r.pctChange >= 0 ? '+' : ''}${r.pctChange}%`), className: (r) => (r.pctChange == null ? '' : r.pctChange >= 0 ? 'htx-up' : 'htx-down'), align: 'right', sortable: true, sortValue: (r) => (r.pctChange ?? null) },
-        { label: '当日盈亏', headerTitle: '相对昨收的当日持仓浮动盈亏 =（现价 − 昨收）× 股数', render: (r) => (r.dayPnl == null ? '-' : `${r.dayPnl >= 0 ? '+' : ''}${fmt(r.dayPnl)}`), className: (r) => (r.dayPnl == null ? '' : r.dayPnl >= 0 ? 'htx-up' : 'htx-down'), align: 'right', sortable: true, sortValue: (r) => (r.dayPnl ?? null) },
+        { label: '当日盈亏', headerTitle: '按成交订单分段计算：昨日持仓×(现价−昨收) + 今日买入×(现价−买入价) + 今日卖出×(卖价−昨收)', render: (r) => (r.dayPnl == null ? '-' : `${r.dayPnl >= 0 ? '+' : ''}${fmt(r.dayPnl)}`), className: (r) => (r.dayPnl == null ? '' : r.dayPnl >= 0 ? 'htx-up' : 'htx-down'), align: 'right', sortable: true, sortValue: (r) => (r.dayPnl ?? null),
+          cellTitle: (r) => (r.dayBought || r.daySold ? `今日成交：买 ${r.dayBought || 0} 股${r.dayAvgBuy != null ? ` @ ${r.dayAvgBuy}` : ''}，卖 ${r.daySold || 0} 股${r.dayAvgSell != null ? ` @ ${r.dayAvgSell}` : ''}；当日盈亏已按成交价分段计算` : null) },
         { label: '市值', key: 'marketValue', align: 'right' },
         { label: '盈亏', headerTitle: '持仓累计盈亏 =（现价 − 成本价）× 股数', render: (r) => `${fmt(r.pnl)} (${fmt(r.pnlPct)}%)`, className: (r) => (r.pnl >= 0 ? 'htx-up' : 'htx-down'), align: 'right' },
         { label: '', render: (r) => h('span', { className: 'htx-rowBtns' },
@@ -2010,7 +2011,7 @@ window.__ModuleLoader__.load({
         items.length ? h('div', { className: 'htx-metrics' },
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel' }, '总资产'), h('p', { className: 'htx-metricValue' }, fmt(assets))),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel' }, '可用现金'), h('p', { className: 'htx-metricValue' }, fmt(cashV))),
-          h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel' }, '当日盈亏', h('span', { style: { fontWeight: 400, opacity: .65, marginLeft: 4 } }, '（较昨收）')), h('p', { className: 'htx-metricValue ' + (tdp >= 0 ? 'htx-up' : 'htx-down') }, tdp == null ? '-' : `${tdp >= 0 ? '+' : ''}${fmt(tdp)}`)),
+          h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '昨日持仓按（现价−昨收），今日买入按（现价−买入价），今日卖出按（卖价−昨收）分段计算' }, '当日盈亏', h('span', { style: { fontWeight: 400, opacity: .65, marginLeft: 4 } }, '（含今日成交）')), h('p', { className: 'htx-metricValue ' + (tdp >= 0 ? 'htx-up' : 'htx-down') }, tdp == null ? '-' : `${tdp >= 0 ? '+' : ''}${fmt(tdp)}`)),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel' }, '总盈亏', h('span', { style: { fontWeight: 400, opacity: .65, marginLeft: 4 } }, '（持仓累计）')), h('p', { className: 'htx-metricValue ' + (tp >= 0 ? 'htx-up' : 'htx-down') }, fmt(tp))),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel' }, '持仓数'), h('p', { className: 'htx-metricValue' }, String(items.length)))) : null,
         // 数据优先：已有数据就一直显示表格，静默刷新只换数据
@@ -3105,7 +3106,8 @@ POST /api
       {
         "symbol": "000001", "name": "平安银行", "shares": 100,
         "costPrice": 11.5, "price": 11.81, "pctChange": 2.7,
-        "marketValue": 1181, "pnl": 31, "pnlPct": 2.7, "dayPnl": 31
+        "marketValue": 1181, "pnl": 31, "pnlPct": 2.7, "dayPnl": 31,
+        "dayBought": 100, "dayAvgBuy": 11.5, "daySold": 0, "dayAvgSell": null
       }
     ],
     "totalPnl": 31, "totalValue": 1181, "totalDayPnl": 31,
@@ -3119,8 +3121,10 @@ POST /api
     "symbol":"600519", "name":"贵州茅台", "price":1460.21, "shares":100, "amount":146021 }
 ] } }
 
-// dayPnl =（现价 − 昨收）× 股数；totalDayPnl 为全部持仓当日盈亏合计。
-// pnl =（现价 − 成本价）× 股数，为持仓以来的累计盈亏。
+// 成本价按摊薄成本：每笔成交后重算 =（累计买入金额 − 累计卖出金额）/ 当前股数（卖出盈利摊低、亏损摊高）。
+// dayPnl 按成交订单分段：昨日持仓×(现价−昨收) + 今日买入×(现价−买入价) + 今日卖出×(卖价−昨收)；
+// 当日有成交的 item 额外带 dayBought/daySold/dayAvgBuy/dayAvgSell；totalDayPnl 为全部持仓当日盈亏合计。
+// pnl =（现价 − 成本价）× 股数，为持仓累计盈亏（摊薄口径，含已实现部分）。
 // 初始资金 = 171 万 + 迁移建仓部分的成本合计；totalAssets = cash + totalValue。`,
       },
       {
@@ -3434,7 +3438,7 @@ curl -X POST http://127.0.0.1:8099/api \\
         ['快讯', 'A股 7×24 快讯：监管/宏观/行情分类标记、监管动态提醒、只看自选'],
         ['公告', '个股公告：类型分类（业绩/激励/并购/增减持/分红/融资/治理）、按代码查询、一键加自选'],
         ['微博', '微博监控（本地 Weibo Crawler）：博主筛选、互动数、已提取标记，支持「提取股票」写入自选'],
-        ['模拟仓', '带 171 万现金账户的模拟交易：买入/卖出按实时现价成交（可指定价格），支持调整持仓成本价（盈亏按新成本重算），实时算当日盈亏、累计盈亏与成交流水'],
+        ['模拟仓', '带 171 万现金账户的模拟交易：买入/卖出按实时现价成交（可指定价格），成本价按成交订单摊薄重算（支持手动调整），当日盈亏分段计算（昨日持仓按昨收、今日成交按成交价）'],
         ['选股', '按涨跌幅/成交额/换手/市值排序，叠加市盈率、市值、涨幅、换手区间过滤'],
         ['回测', '双均线/MACD/RSI 策略回测，出权益曲线、收益、回撤、夏普、胜率'],
         ['预警', '设置价格/涨跌幅阈值，交易时段由定时器检查并标记「已触发」'],
