@@ -291,6 +291,8 @@ curl -s -X POST http://127.0.0.1:8099/api -H "Content-Type: application/json" \
 
 `list` 返回 `items[]`：`symbol name shares costPrice price pctChange marketValue pnl pnlPct dayPnl`，另含 `cash`（可用现金）、`initialCash`、`totalAssets`（现金+持仓市值）、`totalPnl`、`totalValue`、`totalDayPnl`。成本价按成交订单**摊薄重算**：每笔成交后 成本 =（累计买入金额 − 累计卖出金额）/ 当前股数（卖出盈利摊低、亏损摊高），`buy`/`sell` 回执的 `position.costPrice` 即成交后新成本。`dayPnl` 为**当日盈亏**，按成交订单分段计算：昨日持仓×(现价−昨收) + 今日买入×(现价−买入价) + 今日卖出×(卖出价−昨收)，今日买入部分不按昨收基准；当日有成交的持仓额外带 `dayBought` / `daySold` / `dayAvgBuy` / `dayAvgSell`。`pnl` =（现价 − 成本价）× 股数，为**累计盈亏**（摊薄口径）。`setCost` 回执含 `costAdjusted symbol name shares costPrice prevCostPrice`，调整后 `pnl/pnlPct/totalPnl` 自动按新成本重算，现金与流水不受影响。`trades` 返回 `items[]`（`id time side symbol name price shares amount`）。
 
+每日盈亏记录：交易日 15:00 后自动记录当日账户快照（`date` 唯一，同日手动记录覆盖，不覆盖自动之外的逻辑见下）；`daypnl` 列表返回 `items[]`（`date cash totalValue totalAssets totalPnl totalDayPnl positions recordedAt source`，最近在前）与 `today`；`daypnlRecord` 手动一键记录/覆盖当日记录，回执含 `overwritten` 与 `prevTotalDayPnl`。当日盈亏为该时点的账户当日盈亏合计（分段口径同上）。
+
 ### 预警
 
 ```bash

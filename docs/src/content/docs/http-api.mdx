@@ -59,6 +59,8 @@ curl -s -X POST http://127.0.0.1:8099/api \
 | `portfolio.buy` / `sell` | 模拟买入 / 卖出（按现价，可指定价格） | `symbol`、`shares`、`price`(可选) |
 | `portfolio.setCost` | 调整持仓成本价（累计盈亏按新成本重算，现金与流水不变） | `symbol`、`costPrice` |
 | `portfolio.trades` / `reset` | 成交流水 / 重置模拟仓 | `count`(可选) / `keepPositions`(可选) |
+| `portfolio.daypnl` | 每日盈亏记录列表（交易日 15:00 后自动记录） | `count`(可选) |
+| `portfolio.daypnlRecord` | 手动记录当日账户盈亏（同日覆盖） | — |
 | `news` | 快讯/公告/龙虎榜 | `type`、`symbol`、`count` |
 | `weibo` | 微博列表（含提取标记） | `page`、`pageSize`、`userId`、`keyword`、`days` |
 | `weibo.extract` | 启动提取股票后台任务 | `batch`（1~50，默认 20）、`maxBatches` |

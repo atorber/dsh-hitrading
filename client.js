@@ -1890,9 +1890,11 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState(null);   // null | 'buy' | 'sell' | 'reset'
       const [sort, setSort] = useState({ key: null, dir: null });
       const [showTrades, setShowTrades] = useState(false);
+      const [showDaily, setShowDaily] = useState(false);
       const [intent, setIntent] = useState(null); // { side:'buy'|'sell'|'cost', symbol, name } 行内按钮预填的意图
       const [costVal, setCostVal] = useState('');
       const trades = useData(() => (showTrades ? api('portfolio.trades') : Promise.resolve(null)), [showTrades]);
+      const daily = useData(() => (showDaily ? api('portfolio.daypnl') : Promise.resolve(null)), [showDaily]);
       const data = useData(() => api('portfolio.list'), [], { refreshMs: 15000 });
       const set = (k) => (e) => { if (k === 'symbol' && intent) { setIntent(null); setCostVal(''); } setForm((f) => ({ ...f, [k]: e.target.value })); };
       const trade = async (side) => {
@@ -1929,6 +1931,16 @@ window.__ModuleLoader__.load({
           setIntent(null); setCostVal('');
           data.reload();
           notifyOk(`成本价已调整：${r.name || code} ${r.prevCostPrice} → ${r.costPrice}，累计盈亏已按新成本重算`);
+        } catch (e) { notifyError(e.message); } finally { setBusy(null); }
+      };
+      const recordDaily = async () => {
+        const already = daily.value?.items?.some((r) => r.date === daily.value.today);
+        if (already && !window.confirm('今日已有记录，重新记录将覆盖（按当前实时数据计算）。继续？')) return;
+        setBusy('dayrec');
+        try {
+          const r = await api('portfolio.daypnlRecord', {});
+          daily.reload();
+          notifyOk(`每日盈亏已记录：${r.date} 当日盈亏 ${r.totalDayPnl >= 0 ? '+' : ''}${fmt(r.totalDayPnl)}${r.overwritten ? '（已覆盖原记录）' : ''}`);
         } catch (e) { notifyError(e.message); } finally { setBusy(null); }
       };
       const columns = [
@@ -2006,6 +2018,7 @@ window.__ModuleLoader__.load({
           h(RefreshBtn, { busy: data.refreshing, onClick: () => data.reload() })),
         h('div', { className: 'htx-row', style: { marginTop: -6, marginBottom: 10 } },
           h('button', { className: 'htx-btn htx-btnSm', 'aria-pressed': showTrades, onClick: () => setShowTrades((v) => !v) }, showTrades ? '隐藏流水' : '成交流水'),
+          h('button', { className: 'htx-btn htx-btnSm', 'aria-pressed': showDaily, onClick: () => setShowDaily((v) => !v) }, showDaily ? '隐藏每日盈亏' : '每日盈亏'),
           h('button', { className: 'htx-btn htx-btnSm htx-btnDanger', disabled: busy != null, onClick: resetSim }, busy === 'reset' ? '重置中…' : '重置模拟仓'),
           h('span', { className: 'htx-meta' }, '模拟盘仅本地记账：买卖按实时现价成交（可指定价格），不接券商、不构成投资建议')),
         items.length ? h('div', { className: 'htx-metrics' },
@@ -2031,7 +2044,28 @@ window.__ModuleLoader__.load({
                   h('td', { className: 'htx-num' }, fmt(t.price)),
                   h('td', { className: 'htx-num' }, fmt(t.shares)),
                   h('td', { className: 'htx-num' }, fmt(t.amount))))))
-            : h('p', { className: 'htx-meta' }, '暂无成交记录')) : null);
+            : h('p', { className: 'htx-meta' }, '暂无成交记录')) : null,
+        showDaily ? h('div', { style: { marginTop: 12 } },
+          h('div', { className: 'htx-row', style: { marginBottom: 6 } },
+            h('p', { className: 'htx-metricLabel', style: { marginBottom: 0 } }, '每日盈亏记录（交易日 15:00 后自动记录，最近在前）'),
+            h('button', {
+              className: 'htx-btn htx-btnSm htx-btnPrimary', disabled: busy != null, onClick: recordDaily,
+              title: '记录当前时点的账户当日盈亏快照（当日盈亏+总资产+现金）；今日已有记录则覆盖',
+            }, busy === 'dayrec' ? '记录中…' : (daily.value?.items?.some((r) => r.date === daily.value.today) ? '重新记录今日（覆盖）' : '记录今日盈亏')),
+            h('span', { className: 'htx-meta' }, daily.value ? `已记录 ${daily.value.items.length} 天` : '')),
+          daily.error ? h(ErrorBox, { error: daily.error })
+            : !daily.value ? h(Spinner)
+            : daily.value.items.length ? h('table', { className: 'htx-table' },
+                h('thead', null, h('tr', null, ['日期', '当日盈亏', '总资产', '现金', '持仓数', '来源', '记录时间'].map((t) => h('th', { key: t }, t)))),
+                h('tbody', null, daily.value.items.map((r) => h('tr', { key: r.date, style: r.date === daily.value.today ? { fontWeight: 600 } : undefined },
+                  h('td', null, r.date),
+                  h('td', { className: 'htx-num ' + ((r.totalDayPnl ?? 0) >= 0 ? 'htx-up' : 'htx-down') }, r.totalDayPnl == null ? '-' : `${r.totalDayPnl >= 0 ? '+' : ''}${fmt(r.totalDayPnl)}`),
+                  h('td', { className: 'htx-num' }, fmt(r.totalAssets)),
+                  h('td', { className: 'htx-num' }, fmt(r.cash)),
+                  h('td', { className: 'htx-num' }, String(r.positions ?? '-')),
+                  h('td', null, r.source === 'auto' ? '自动' : '手动'),
+                  h('td', { className: 'htx-meta' }, (r.recordedAt || '').slice(5, 16).replace('T', ' '))))))
+            : h('p', { className: 'htx-meta' }, '暂无每日盈亏记录。点击「记录今日盈亏」手动记录，或等交易日 15:00 后自动记录。')) : null);
     }
 
     // ---------- 回测 ----------
@@ -3046,14 +3080,14 @@ POST /api
 { "ok": true, "value": { "items": [ { "symbol":"600519", "name":"贵州茅台", "tier":"trading", "tags":["白酒"] } ], "added": [...], "existed": [...] } }`,
       },
       {
-        op: 'portfolio.buy / sell / setCost / list / trades / reset', title: '模拟仓 买卖 / 调成本价 / 查持仓 / 流水 / 重置',
+        op: 'portfolio.buy / sell / setCost / list / trades / daypnl / daypnlRecord / reset', title: '模拟仓 买卖 / 调成本价 / 查持仓 / 流水 / 每日盈亏 / 重置',
         params: [
           ['op', 'string', '是', 'portfolio.buy / sell / setCost / list / trades / reset'],
           ['symbol', 'string', 'buy/sell/setCost 是', '6 位 A股代码'],
           ['shares', 'number', 'buy/sell 是', '成交股数（正整数）'],
           ['price', 'number', '否', '成交价（元）；留空按实时现价成交'],
           ['costPrice', 'number', 'setCost 是', '新成本价（正数）；调整后累计盈亏 =（现价 − 新成本）× 股数 重算，现金与流水不变'],
-          ['count', 'number', '否', 'trades 返回条数（默认 50，上限 200）'],
+          ['count', 'number', '否', 'trades / daypnl 返回条数（默认 30，trades 上限 200，daypnl 上限 500）'],
           ['keepPositions', 'boolean', '否', 'reset 时是否保留现有持仓（默认 false 清空）'],
         ],
         req: `# 查询持仓（含现金账户、实时市值、当日盈亏与累计盈亏）
@@ -3074,6 +3108,13 @@ POST /api
 
 # 成交流水
 GET /api?op=portfolio.trades&count=20
+
+# 每日盈亏记录（交易日 15:00 后自动记录；最近在前）
+GET /api?op=portfolio.daypnl&count=30
+
+# 手动记录当日账户盈亏（当日已有记录则覆盖）
+POST /api
+{"op":"portfolio.daypnlRecord","args":{}}
 
 # 重置模拟仓
 POST /api
@@ -3121,11 +3162,24 @@ POST /api
     "symbol":"600519", "name":"贵州茅台", "price":1460.21, "shares":100, "amount":146021 }
 ] } }
 
+// portfolio.daypnl
+{ "ok": true, "value": { "items": [
+  { "date":"2026-11-30", "cash": 92539, "totalValue": 1385843, "totalAssets": 1478382,
+    "totalPnl": -231618, "totalDayPnl": -186288, "positions": 3,
+    "recordedAt": "2026-11-30T07:01:02.000Z", "source": "auto" }
+], "today": "2026-11-30" } }
+
+// portfolio.daypnlRecord（手动记录回执）
+{ "ok": true, "value": { "date":"2026-11-30", "totalDayPnl": -186288, "totalAssets": 1478382,
+  "positions": 3, "source": "manual", "overwritten": true, "prevTotalDayPnl": -186300 } }
+
 // 成本价按摊薄成本：每笔成交后重算 =（累计买入金额 − 累计卖出金额）/ 当前股数（卖出盈利摊低、亏损摊高）。
 // dayPnl 按成交订单分段：昨日持仓×(现价−昨收) + 今日买入×(现价−买入价) + 今日卖出×(卖价−昨收)；
 // 当日有成交的 item 额外带 dayBought/daySold/dayAvgBuy/dayAvgSell；totalDayPnl 为全部持仓当日盈亏合计。
 // pnl =（现价 − 成本价）× 股数，为持仓累计盈亏（摊薄口径，含已实现部分）。
-// 初始资金 = 171 万 + 迁移建仓部分的成本合计；totalAssets = cash + totalValue。`,
+// 初始资金 = 171 万 + 迁移建仓部分的成本合计；totalAssets = cash + totalValue。
+// 每日盈亏：交易日 15:00 后自动记录当日账户快照（date 唯一，同日手动记录覆盖；
+// source auto=收盘自动，manual=手动；记录的是时点快照，供日后复盘每日盈亏曲线）。`,
       },
       {
         op: 'alerts.list / create / delete', title: '预警 查 / 建 / 删',
@@ -3271,8 +3325,8 @@ curl -X POST http://127.0.0.1:8099/api \\
         prompts: ['把 600519 加入自选', '看看我的自选股现在什么情况'],
       },
       {
-        tool: 'hitrading_portfolio', desc: '模拟仓买卖、调成本价与持仓盈亏（纯本地记账，不接券商）',
-        prompts: ['模拟买入 600519 100股', '卖掉一半 603986', '把 603986 的成本价调成 700', '看看模拟仓的当日盈亏和成交流水'],
+        tool: 'hitrading_portfolio', desc: '模拟仓买卖、调成本价、持仓盈亏与每日盈亏记录（纯本地记账，不接券商）',
+        prompts: ['模拟买入 600519 100股', '卖掉一半 603986', '把 603986 的成本价调成 700', '看看模拟仓的当日盈亏和成交流水', '记录一下今天的模拟仓盈亏', '看看最近每天模拟仓赚了还是亏了'],
       },
       {
         tool: 'hitrading_weibo', desc: '微博监控 + 提取股票（模型解析后写入自选）',
@@ -3438,7 +3492,7 @@ curl -X POST http://127.0.0.1:8099/api \\
         ['快讯', 'A股 7×24 快讯：监管/宏观/行情分类标记、监管动态提醒、只看自选'],
         ['公告', '个股公告：类型分类（业绩/激励/并购/增减持/分红/融资/治理）、按代码查询、一键加自选'],
         ['微博', '微博监控（本地 Weibo Crawler）：博主筛选、互动数、已提取标记，支持「提取股票」写入自选'],
-        ['模拟仓', '带 171 万现金账户的模拟交易：买入/卖出按实时现价成交（可指定价格），成本价按成交订单摊薄重算（支持手动调整），当日盈亏分段计算（昨日持仓按昨收、今日成交按成交价）'],
+        ['模拟仓', '带 171 万现金账户的模拟交易：买入/卖出按实时现价成交（可指定价格），成本价按成交订单摊薄重算（支持手动调整），当日盈亏分段计算（昨日持仓按昨收、今日成交按成交价）；每日盈亏记录交易日 15:00 后自动落库（可手动记录/覆盖）'],
         ['选股', '按涨跌幅/成交额/换手/市值排序，叠加市盈率、市值、涨幅、换手区间过滤'],
         ['回测', '双均线/MACD/RSI 策略回测，出权益曲线、收益、回撤、夏普、胜率'],
         ['预警', '设置价格/涨跌幅阈值，交易时段由定时器检查并标记「已触发」'],

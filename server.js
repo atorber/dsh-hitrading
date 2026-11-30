@@ -5,7 +5,7 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { getWeibos } from './lib/weibo.js';
-import { runOp } from './lib/ops.js';
+import { runOp, captureDailyPnlAuto } from './lib/ops.js';
 import { captureAuctionSnapshot } from './lib/auction.js';
 import { openStore, defaultDbPath } from './lib/db.js';
 import { PKG_NAME, VERSION, REPO_URL, DOCS_URL } from './lib/version.js';
@@ -27,6 +27,7 @@ const tables = {
   cash: store.table('cash'),     // 模拟仓现金账户
   trades: store.table('trades'), // 模拟仓成交流水
   auction: store.table('auction'), // 盘前竞价 9:25 定格快照
+  daily: store.table('daily'), // 模拟仓每日盈亏记录（按北京时间日期）
 };
 
 const json = (res, status, payload) => {
@@ -154,6 +155,17 @@ const auctionTimer = setInterval(() => {
   }).catch(() => {});
 }, 60_000);
 auctionTimer.unref();
+
+// 模拟仓每日盈亏：交易日 15:00 后每 60s 检查一次，当日无记录则自动记录（不覆盖手动记录）
+const dailyPnlTimer = setInterval(() => {
+  const d = bjNow();
+  if (d.getDay() === 0 || d.getDay() === 6) return;
+  if (d.getHours() * 60 + d.getMinutes() < 15 * 60) return;
+  void captureDailyPnlAuto(tables).then((r) => {
+    if (r.ok) console.log(`[HiTrading] 模拟仓每日盈亏已记录：${r.record.date} 当日盈亏 ${r.record.totalDayPnl}（总资产 ${r.record.totalAssets}）`);
+  }).catch(() => {});
+}, 60_000);
+dailyPnlTimer.unref();
 
 // 由 Harness 插件 spawn 时，父插件退出/卸载导致父进程消失，本服务应随之退出（避免成孤儿占端口）
 const parentPid = Number(process.env.HITRADING_PARENT_PID || 0);

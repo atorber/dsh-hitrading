@@ -23,7 +23,7 @@
 | 快讯 | A股 7×24 快讯：监管/宏观/行情分类标记、监管动态提醒卡、只看自选 |
 | 公告 | 个股公告：类型分类（业绩/激励/并购/增减持/分红/融资/治理）、按代码查询、一键加自选 |
 | 微博 | 微博监控：博主筛选、互动数、已提取标记、**提取股票**（模型解析写入自选） |
-| 模拟仓 | 带 171 万现金账户的模拟交易：买入/卖出按实时现价成交（可指定价格），成本价按成交订单**摊薄重算**（可再手动改成本）+ **当日盈亏**（按成交订单分段：昨日持仓按昨收、今日成交按成交价）/累计盈亏 + 成交流水 |
+| 模拟仓 | 带 171 万现金账户的模拟交易：买入/卖出按实时现价成交（可指定价格），成本价按成交订单**摊薄重算**（可再手动改成本）+ **当日盈亏**（按成交订单分段：昨日持仓按昨收、今日成交按成交价）/累计盈亏 + 成交流水 + **每日盈亏记录**（交易日 15:00 后自动记录，可手动记录/覆盖） |
 | 选股 | 排序字段 + 区间过滤（市盈率/市值/涨跌幅/换手）+ 结果表 |
 | 回测 | 策略选择 + 参数 + **权益曲线图** + 收益/回撤/夏普/胜率 |
 | 预警 | 价格/涨跌幅规则增删 + 触发状态 |
@@ -44,7 +44,7 @@
 | `hitrading_limitup` | 涨停板：按连板梯队（首板/二板/三板…）查当日涨停股（封单/炸板/封板时间/行业，东财涨停看板） |
 | `hitrading_auction` | 盘前竞价：竞价异动（大幅高开/低开、竞价涨停/跌停）、四大指数竞价、涨跌家数分布、竞价量与委比（9:15–9:25 实时，9:25 定格快照，可查最近 10 个交易日） |
 | `hitrading_watchlist` | 自选股管理（持久化）+ 关注度分级 + 领域分类（大金融/消费/周期/科技）+ 多标签 |
-| `hitrading_portfolio` | 模拟仓买卖、调成本价与持仓（本地记账、不接券商）：现金账户 + 成交流水 + 摊薄成本 + 按成交订单分段计算的当日盈亏/累计盈亏 |
+| `hitrading_portfolio` | 模拟仓买卖、调成本价、每日盈亏记录与持仓（本地记账、不接券商）：现金账户 + 成交流水 + 摊薄成本 + 按成交订单分段计算的当日盈亏/累计盈亏 + 交易日收盘自动记录每日盈亏（可手动记录/覆盖） |
 | `hitrading_weibo` | 微博监控（本地 Weibo Crawler）+ **提取股票**（模型解析写入自选） |
 | `hitrading_news` | 快讯 / 个股公告 / 龙虎榜（东方财富） |
 | `hitrading_backtest` | 内置策略回测（双均线/MACD/RSI） |
@@ -82,7 +82,7 @@
 - `GET /api?op=<op>&...`
 - `POST /api`，body `{ "op": "<op>", "args": {...} }`
 
-`op` 与 Agent 工具同名：`quote` / `kline` / `analysis` / `screen` / `market_energy` / `powerful` / `limitup` / `auction` / `watchlist.list|add|remove` / `portfolio.buy|sell|setCost|list|trades|reset` / `news` / `backtest` / `alerts.list|create|delete` / `weibo`（列表），另有 `version`（包名/版本/仓库/文档地址）。
+`op` 与 Agent 工具同名：`quote` / `kline` / `analysis` / `screen` / `market_energy` / `powerful` / `limitup` / `auction` / `watchlist.list|add|remove` / `portfolio.buy|sell|setCost|list|trades|daypnl|daypnlRecord|reset` / `news` / `backtest` / `alerts.list|create|delete` / `weibo`（列表），另有 `version`（包名/版本/仓库/文档地址）。
 
 ```python
 import requests
