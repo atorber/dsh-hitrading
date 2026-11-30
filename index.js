@@ -6,7 +6,7 @@ import { normalizeSymbols } from './lib/symbol.js';
 import { getQuotes } from './lib/quotes.js';
 import { openStore } from './lib/db.js';
 import { getWeibos, extractStocksFromWeibos, weiboExtractStats } from './lib/weibo.js';
-import { runOp, strategies, TIERS, DOMAINS, PCT_N, captureDailyPnlAuto } from './lib/ops.js';
+import { runOp, strategies, TIERS, DOMAINS, PCT_N, captureDailyPnlAuto, captureIntradayPnl } from './lib/ops.js';
 import { captureAuctionSnapshot } from './lib/auction.js';
 import { VERSION } from './lib/version.js';
 
@@ -297,6 +297,25 @@ function renderDayPnlList(v) {
   return `${head}\n${rows.join('\n')}\n\n记录口径：当日盈亏为该日收盘时点的账户当日盈亏合计（分段计算：昨日持仓按昨收、今日成交按成交价）；来源 auto=收盘自动记录，manual=手动记录。`;
 }
 
+// 盘中每分钟盈亏采样：白话趋势摘要（点数、最新值、当日最高/最低及时间）
+function renderIntraday(v) {
+  const sign = (n) => (n == null ? '-' : `${n >= 0 ? '+' : ''}${n}`);
+  const items = v.items || [];
+  const head = items.length
+    ? `模拟仓盘中盈亏采样（${v.date}，共 ${items.length} 个点，9:25–15:00 每分钟一个）\n`
+    : `模拟仓盘中盈亏采样：${v.date} 暂无采样点。交易日 9:25–15:00 每分钟自动落盘（盘中打开模拟仓页即可看到趋势图）。`;
+  if (!items.length) return head;
+  const last = v.last || items[items.length - 1];
+  const lines = items.slice(-12).map((p) => `${p.t} ${sign(p.totalDayPnl)}（总资产 ${p.totalAssets ?? '-'}）`);
+  return [
+    head,
+    `最新：${last.t} ${sign(last.totalDayPnl)}；当日最高 ${v.max ? `${v.max.t} ${sign(v.max.totalDayPnl)}` : '-'}，最低 ${v.min ? `${v.min.t} ${sign(v.min.totalDayPnl)}` : '-'}${v.close ? `；收盘记录 ${sign(v.close.totalDayPnl)}` : ''}。`,
+    '最近采样点：',
+    lines.join('\n'),
+    items.length > 12 ? `（仅显示最近 12 个点，共 ${items.length} 个）` : '',
+  ].filter(Boolean).join('\n');
+}
+
 function renderPortfolio(v) {
   const head = v.cash != null
     ? `模拟仓 · 可用现金 ${v.cash}，总资产 ${v.totalAssets ?? '-'}（现金+持仓市值 ${v.totalValue}），初始资金 ${v.initialCash ?? '-'}。\n`
@@ -378,6 +397,7 @@ export function apply(ctx) {
     trades: store.table('trades'),       // 模拟仓成交流水
     auction: store.table('auction'),     // 盘前竞价 9:25 定格快照（按交易日）
     daily: store.table('daily'),         // 模拟仓每日盈亏记录（按北京时间日期，收盘后自动+手动）
+    intraday: store.table('intraday'),   // 模拟仓盘中每分钟盈亏采样（key=日期:hhmm，9:25–15:00）
   };
 
   // 微博「提取股票」：用会话默认模型解析微博正文里的 A股标的
@@ -820,24 +840,25 @@ export function apply(ctx) {
   // 11) 模拟仓
   ctx.tools.register(defineTool({
     name: 'hitrading_portfolio',
-    description: '模拟仓交易与持仓（纯本地记账，不接券商、不下真实订单）：买入/卖出按实时现价成交（可指定价格），成本价按成交订单摊薄重算（每笔成交后 成本=（累计买入−累计卖出）/当前股数，支持手动调整），带现金账户（初始 171 万）与成交流水；查看实时市值、累计盈亏、按成交订单分段计算的当日盈亏，以及每日盈亏记录（交易日 15:00 后自动记录当日账户盈亏，可手动记录/覆盖）。',
+    description: '模拟仓交易与持仓（纯本地记账，不接券商、不下真实订单）：买入/卖出按实时现价成交（可指定价格），成本价按成交订单摊薄重算（每笔成交后 成本=（累计买入−累计卖出）/当前股数，支持手动调整），带现金账户（初始 171 万）与成交流水；查看实时市值、累计盈亏、按成交订单分段计算的当日盈亏；盘中 9:25–15:00 每分钟自动采样当日盈亏（intraday，趋势图标注最高/最低）；每日盈亏记录（交易日 15:00 后自动记录当日账户盈亏，可手动记录/覆盖）。',
     parameters: {
-      action: { type: 'string', required: true, enum: ['buy', 'sell', 'setCost', 'list', 'trades', 'daypnl', 'daypnlRecord', 'reset'], description: 'buy 买入 / sell 卖出 / setCost 调整持仓成本价 / list 查看持仓 / trades 成交流水 / daypnl 查看每日盈亏记录 / daypnlRecord 记录（覆盖）当日盈亏 / reset 重置模拟仓' },
+      action: { type: 'string', required: true, enum: ['buy', 'sell', 'setCost', 'list', 'trades', 'daypnl', 'daypnlRecord', 'intraday', 'reset'], description: 'buy 买入 / sell 卖出 / setCost 调整持仓成本价 / list 查看持仓 / trades 成交流水 / daypnl 查看每日盈亏记录 / daypnlRecord 记录（覆盖）当日盈亏 / intraday 查看盘中每分钟盈亏采样（9:25–15:00）/ reset 重置模拟仓' },
       symbol: { type: 'string', description: '6 位 A股代码（buy/sell/setCost 必填）' },
       shares: { type: 'integer', description: '股数（buy/sell 必填，正整数）' },
       price: { type: 'number', description: '成交价（可选，默认按实时现价成交）' },
       costPrice: { type: 'number', description: '新成本价（setCost 必填，正数；调整后累计盈亏按新成本重算，现金与流水不变）' },
       count: { type: 'integer', description: 'daypnl/trades 返回条数，默认 30' },
+      date: { type: 'string', description: 'intraday 采样日期（YYYY-MM-DD，缺省今天）' },
       keepPositions: { type: 'boolean', description: 'reset 时是否保留现有持仓（默认 false 清空）' },
     },
     output: {
       schema: { type: 'json' },
       render: (_a, v) => [{
         type: 'text',
-        text: v.costAdjusted ? renderCostAdjusted(v) : (v.side ? renderTradeFill(v) : (v.source ? renderDayRecord(v) : (v.today && Array.isArray(v.items) ? renderDayPnlList(v) : (Array.isArray(v.items) && v.items[0]?.side ? renderTrades(v) : renderPortfolio(v))))),
+        text: v.costAdjusted ? renderCostAdjusted(v) : (v.side ? renderTradeFill(v) : (v.source ? renderDayRecord(v) : (v.max !== undefined && Array.isArray(v.items) ? renderIntraday(v) : (v.today && Array.isArray(v.items) ? renderDayPnlList(v) : (Array.isArray(v.items) && v.items[0]?.side ? renderTrades(v) : renderPortfolio(v)))))),
       }],
     },
-    execute: ({ action, symbol, shares, price, costPrice, keepPositions }) => runOp(`portfolio.${action}`, { symbol, shares, price, costPrice, keepPositions }, tables),
+    execute: ({ action, symbol, shares, price, costPrice, date, keepPositions }) => runOp(`portfolio.${action}`, { symbol, shares, price, costPrice, date, keepPositions }, tables),
     presentCall: (a) => ({ card: 'generic', title: '模拟仓', rawInput: a }),
   }));
 
@@ -960,6 +981,21 @@ export function apply(ctx) {
       void captureDailyPnlAuto(tables).then((r) => {
         if (r.ok) ctx.logger.info(`[HiTrading] 模拟仓每日盈亏已记录：${r.record.date} 当日盈亏 ${r.record.totalDayPnl}（总资产 ${r.record.totalAssets}）`);
       }).catch((e) => ctx.logger.warn(`[HiTrading] 模拟仓每日盈亏记录失败：${errMsg(e)}`));
+    }, 60_000);
+    return dispose;
+  });
+
+  // 模拟仓盘中盈亏采样：交易日 9:25–15:00 每 60s 检查一次，按分钟幂等落盘（每分钟一个点）。
+  ctx.effect(() => {
+    const bjNow = () => new Date(Date.now() + (8 * 60 + new Date().getTimezoneOffset()) * 60_000);
+    const dispose = ctx.timer.interval(() => {
+      const d = bjNow();
+      if (d.getDay() === 0 || d.getDay() === 6) return;
+      const m = d.getHours() * 60 + d.getMinutes();
+      if (m < 9 * 60 + 25 || m >= 15 * 60) return;
+      void captureIntradayPnl(tables).then((r) => {
+        if (r.ok) ctx.logger.info(`[HiTrading] 模拟仓盘中盈亏采样：${r.point.date} ${r.point.t} 当日盈亏 ${r.point.totalDayPnl}`);
+      }).catch((e) => ctx.logger.warn(`[HiTrading] 模拟仓盘中采样失败：${errMsg(e)}`));
     }, 60_000);
     return dispose;
   });

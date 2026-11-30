@@ -5,7 +5,7 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { getWeibos } from './lib/weibo.js';
-import { runOp, captureDailyPnlAuto } from './lib/ops.js';
+import { runOp, captureDailyPnlAuto, captureIntradayPnl } from './lib/ops.js';
 import { captureAuctionSnapshot } from './lib/auction.js';
 import { openStore, defaultDbPath } from './lib/db.js';
 import { PKG_NAME, VERSION, REPO_URL, DOCS_URL } from './lib/version.js';
@@ -28,6 +28,7 @@ const tables = {
   trades: store.table('trades'), // 模拟仓成交流水
   auction: store.table('auction'), // 盘前竞价 9:25 定格快照
   daily: store.table('daily'), // 模拟仓每日盈亏记录（按北京时间日期）
+  intraday: store.table('intraday'), // 模拟仓盘中每分钟盈亏采样（key=日期:hhmm）
 };
 
 const json = (res, status, payload) => {
@@ -166,6 +167,18 @@ const dailyPnlTimer = setInterval(() => {
   }).catch(() => {});
 }, 60_000);
 dailyPnlTimer.unref();
+
+// 模拟仓盘中盈亏采样：交易日 9:25–15:00 每 60s 检查，按分钟幂等落盘
+const intradayTimer = setInterval(() => {
+  const d = bjNow();
+  if (d.getDay() === 0 || d.getDay() === 6) return;
+  const m = d.getHours() * 60 + d.getMinutes();
+  if (m < 9 * 60 + 25 || m >= 15 * 60) return;
+  void captureIntradayPnl(tables).then((r) => {
+    if (r.ok) console.log(`[HiTrading] 模拟仓盘中盈亏采样：${r.point.date} ${r.point.t} 当日盈亏 ${r.point.totalDayPnl}`);
+  }).catch(() => {});
+}, 60_000);
+intradayTimer.unref();
 
 // 由 Harness 插件 spawn 时，父插件退出/卸载导致父进程消失，本服务应随之退出（避免成孤儿占端口）
 const parentPid = Number(process.env.HITRADING_PARENT_PID || 0);

@@ -1205,6 +1205,58 @@ window.__ModuleLoader__.load({
 
     const yi = (v, d = 1) => (v == null ? '-' : Number(v).toLocaleString('zh-CN', { maximumFractionDigits: d, minimumFractionDigits: 0 }));
     const signed = (v, d = 1) => (v == null ? '-' : `${v > 0 ? '+' : ''}${yi(v, d)}`);
+
+    /**
+     * 模拟仓当日盘中盈亏趋势图（分时折线）。
+     * points: [{t:'hh:mm', minutes, totalDayPnl}]（按 minutes 升序）；
+     * max/min: 调用方从采样点里选出的当日最高/最低点（在图上标注数值与时间）；
+     * close: 收盘记录（若已生成，作为虚线终点参考值）。
+     */
+    function PnlChart({ points, max, min, height = 200 }) {
+      if (!points || points.length < 2) return null;
+      const W = 780, H = height;
+      const padL = 60, padR = 14, padT = 16, padB = 24;
+      // 交易时段轴范围：9:25(565) — 15:00(900)，横轴按真实分钟定位，缺口（午休）不压缩
+      const T0 = 565, T1 = 900;
+      const vals = points.map((p) => p.totalDayPnl).filter((v) => v != null);
+      if (!vals.length) return null;
+      let lo = Math.min(...vals), hi = Math.max(...vals);
+      if (max?.totalDayPnl != null) hi = Math.max(hi, max.totalDayPnl);
+      if (min?.totalDayPnl != null) lo = Math.min(lo, min.totalDayPnl);
+      if (lo === hi) { lo -= 1; hi += 1; }
+      const span = hi - lo;
+      lo -= span * 0.12; hi += span * 0.12;
+      const x = (m) => padL + ((m - T0) / (T1 - T0)) * (W - padL - padR);
+      const y = (v) => padT + (1 - (v - lo) / (hi - lo)) * (H - padT - padB);
+      const zero = Math.min(Math.max(y(0), padT), H - padB);
+      // 纵轴 4 条网格：lo..hi 等分
+      const ticks = [0, 1, 2, 3].map((i) => lo + ((hi - lo) * i) / 3);
+      const grid = ticks.map((t, i) => h('g', { key: `g${i}` },
+        h('line', { x1: padL, y1: y(t), x2: W - padR, y2: y(t), stroke: 'var(--dsw-alias-border-l3)', strokeWidth: Math.abs(t) < 1e-9 ? 1 : 0.5, strokeDasharray: Math.abs(t) < 1e-9 ? '0' : '3 3' }),
+        h('text', { x: padL - 8, y: y(t) + 3.5, textAnchor: 'end', fontSize: 9.5, fill: 'var(--dsw-alias-label-tertiary)', style: { fontVariantNumeric: 'tabular-nums' } }, `${t >= 0 ? '+' : ''}${yi(t, 0)}`)));
+      const path = points.map((p, i) => `${i ? 'L' : 'M'}${x(p.minutes).toFixed(1)},${y(p.totalDayPnl).toFixed(1)}`).join(' ');
+      const area = `${path} L${x(points[points.length - 1].minutes).toFixed(1)},${zero} L${x(points[0].minutes).toFixed(1)},${zero} Z`;
+      // 时刻轴刻度：9:30 / 10:30 / 11:30 / 13:00 / 14:00 / 15:00
+      const xt = [[570, '9:30'], [630, '10:30'], [690, '11:30/13:00'], [750, '14:00'], [900, '15:00']];
+      const marker = (p, cls, color, label) => {
+        if (!p || p.totalDayPnl == null) return null;
+        const txt = `${label === '最高' ? '↑' : '↓'}${p.t} ${p.totalDayPnl >= 0 ? '+' : ''}${fmt(p.totalDayPnl)}`;
+        return h('g', { key: label },
+          h('circle', { cx: x(p.minutes), cy: y(p.totalDayPnl), r: 3.5, fill: color, stroke: 'var(--dsw-alias-bg-card, #fff)', strokeWidth: 1 },
+            h('title', null, `${label} ${p.t}：${p.totalDayPnl >= 0 ? '+' : ''}${fmt(p.totalDayPnl)}`)),
+          h('text', { x: Math.min(Math.max(x(p.minutes), padL + 24), W - padR - 24), y: y(p.totalDayPnl) + (cls === 'max' ? -7 : 13), textAnchor: 'middle', fontSize: 9.5, fontWeight: 600, fill: color, style: { fontVariantNumeric: 'tabular-nums' } }, txt));
+      };
+      return h('svg', { viewBox: `0 0 ${W} ${H}`, style: { width: '100%', height: 'auto', display: 'block' }, role: 'img', 'aria-label': '当日盈亏分时趋势图' },
+        h('g', null, grid),
+        // 0 轴加粗已在 grid 内（t≈0 时 strokeDasharray 0）；午休分隔线 11:30-13:00
+        h('line', { x1: x(695), y1: padT, x2: x(695), y2: H - padB, stroke: 'var(--dsw-alias-border-l3)', strokeWidth: 0.8, strokeDasharray: '2 4' }),
+        h('path', { d: area, fill: 'var(--dsw-alias-state-success-primary, #2a9d8f)', opacity: 0.08 }),
+        h('path', { d: path, fill: 'none', stroke: '#2f6fed', strokeWidth: 1.8, strokeLinejoin: 'round' }),
+        // 最新点空心圆
+        (() => { const p = points[points.length - 1]; return h('circle', { cx: x(p.minutes), cy: y(p.totalDayPnl), r: 3, fill: '#2f6fed' }, h('title', null, `${p.t}：${p.totalDayPnl >= 0 ? '+' : ''}${fmt(p.totalDayPnl)}`)); })(),
+        h('g', null, marker(max, 'max', '#e63946', '最高'), marker(min, 'min', '#2a9d8f', '最低')),
+        h('g', null, xt.map(([m, lb]) => h('text', { key: lb, x: Math.min(x(m), W - padR - 12), y: H - 7, textAnchor: 'middle', fontSize: 9.5, fill: 'var(--dsw-alias-label-tertiary)' }, lb))));
+    }
     const pctStr = (v) => (v == null ? '-' : `${v > 0 ? '+' : ''}${v}%`);
 
     function EnergyView() {
@@ -1896,6 +1948,8 @@ window.__ModuleLoader__.load({
       const trades = useData(() => (showTrades ? api('portfolio.trades') : Promise.resolve(null)), [showTrades]);
       const daily = useData(() => (showDaily ? api('portfolio.daypnl') : Promise.resolve(null)), [showDaily]);
       const data = useData(() => api('portfolio.list'), [], { refreshMs: 15000 });
+      // 盘中盈亏趋势：15s 静默轮询（采样端每分钟落点，图随刷新前移）
+      const intraday = useData(() => api('portfolio.intraday'), [], { refreshMs: 15000 });
       const set = (k) => (e) => { if (k === 'symbol' && intent) { setIntent(null); setCostVal(''); } setForm((f) => ({ ...f, [k]: e.target.value })); };
       const trade = async (side) => {
         const code = form.symbol.trim();
@@ -2032,6 +2086,25 @@ window.__ModuleLoader__.load({
           ? (data.error ? h(ErrorBox, { error: data.error }) : h(Spinner))
           : !items.length ? h(Empty, { text: '模拟仓为空', hint: '在上方输入代码与股数，点击「买入」即可建仓（成交价留空按实时现价）' })
           : h(DataTable, { columns, rows: displayRows, getKey: (r) => r.symbol, sort, onSortChange }),
+        // 当日盘中盈亏趋势图：9:25 起每分钟自动采样；≥2 个点才出图
+        (() => {
+          const iv = intraday.value;
+          const pts = iv?.items || [];
+          if (intraday.loading && !iv) return null;
+          if (pts.length < 2) return h('p', { className: 'htx-meta', style: { marginTop: 12 } },
+            iv?.today === iv?.date
+              ? '当日盈亏趋势图将在盘中自动生成：交易日 9:25–15:00 每分钟记录一个采样点（当前采样不足，开盘后稍候）。'
+              : `今日（${iv?.today}）非交易日或暂无采样；最近采样日 ${iv?.date || '-'}（${pts.length} 个点）。`);
+          const lastP = pts[pts.length - 1];
+          const inSession = iv.date === iv.today && (lastP?.minutes ?? 0) < 900;
+          return h('div', { style: { marginTop: 12 } },
+            h('div', { className: 'htx-row', style: { marginBottom: 6 } },
+              h('p', { className: 'htx-metricLabel', style: { marginBottom: 0 } }, `当日盈亏趋势（${iv.date}${inSession ? ' · 盘中实时' : ' · 已收盘'}）`),
+              h('span', { className: 'htx-meta' }, `${pts.length} 个采样点 · 9:25 起每分钟自动落盘${intraday.refreshing ? ' · 刷新中…' : ''}`)),
+            h(PnlChart, { points: pts, max: iv.max, min: iv.min }),
+            h('p', { className: 'htx-meta', style: { marginTop: 4 } },
+              `最高 ${iv.max ? `${iv.max.t} ${iv.max.totalDayPnl >= 0 ? '+' : ''}${fmt(iv.max.totalDayPnl)}` : '-'} · 最低 ${iv.min ? `${iv.min.t} ${iv.min.totalDayPnl >= 0 ? '+' : ''}${fmt(iv.min.totalDayPnl)}` : '-'}${iv.close ? ` · 收盘记录 ${iv.close.totalDayPnl >= 0 ? '+' : ''}${fmt(iv.close.totalDayPnl)}` : ''}${intraday.error ? ` · 采样查询失败：${intraday.error}` : ''}`));
+        })(),
         showTrades && trades.value ? h('div', { style: { marginTop: 12 } },
           h('p', { className: 'htx-metricLabel', style: { marginBottom: 6 } }, '成交流水（最近在前）'),
           trades.value.items?.length
@@ -3080,14 +3153,15 @@ POST /api
 { "ok": true, "value": { "items": [ { "symbol":"600519", "name":"贵州茅台", "tier":"trading", "tags":["白酒"] } ], "added": [...], "existed": [...] } }`,
       },
       {
-        op: 'portfolio.buy / sell / setCost / list / trades / daypnl / daypnlRecord / reset', title: '模拟仓 买卖 / 调成本价 / 查持仓 / 流水 / 每日盈亏 / 重置',
+        op: 'portfolio.buy / sell / setCost / list / trades / daypnl / daypnlRecord / intraday / reset', title: '模拟仓 买卖 / 调成本价 / 查持仓 / 流水 / 每日盈亏 / 盘中趋势 / 重置',
         params: [
-          ['op', 'string', '是', 'portfolio.buy / sell / setCost / list / trades / reset'],
+          ['op', 'string', '是', 'portfolio.buy / sell / setCost / list / trades / daypnl / daypnlRecord / intraday / reset'],
           ['symbol', 'string', 'buy/sell/setCost 是', '6 位 A股代码'],
           ['shares', 'number', 'buy/sell 是', '成交股数（正整数）'],
           ['price', 'number', '否', '成交价（元）；留空按实时现价成交'],
           ['costPrice', 'number', 'setCost 是', '新成本价（正数）；调整后累计盈亏 =（现价 − 新成本）× 股数 重算，现金与流水不变'],
           ['count', 'number', '否', 'trades / daypnl 返回条数（默认 30，trades 上限 200，daypnl 上限 500）'],
+          ['date', 'string', '否', 'intraday 采样日期（YYYY-MM-DD，缺省今天）'],
           ['keepPositions', 'boolean', '否', 'reset 时是否保留现有持仓（默认 false 清空）'],
         ],
         req: `# 查询持仓（含现金账户、实时市值、当日盈亏与累计盈亏）
@@ -3173,13 +3247,24 @@ POST /api
 { "ok": true, "value": { "date":"2026-11-30", "totalDayPnl": -186288, "totalAssets": 1478382,
   "positions": 3, "source": "manual", "overwritten": true, "prevTotalDayPnl": -186300 } }
 
+// portfolio.intraday（盘中每分钟盈亏采样，9:25–15:00）
+{ "ok": true, "value": { "date": "2026-11-30", "today": "2026-11-30",
+  "items": [ { "date":"2026-11-30", "t":"09:25", "minutes":565, "totalDayPnl":-1200, "totalAssets":1477182, "cash":92539, "positions":3, "ts":"..." },
+             { "date":"2026-11-30", "t":"09:26", "minutes":566, "totalDayPnl":-980,  "...":"..." } ],
+  "max": { "t":"10:15", "totalDayPnl": 8200, "minutes": 675 },
+  "min": { "t":"09:41", "totalDayPnl": -5600, "minutes": 581 },
+  "close": { "date":"2026-11-30", "totalDayPnl": -186288 },
+  "last": { "t":"11:28", "totalDayPnl": -3100 }, "sampledAt": "..." } }
+
 // 成本价按摊薄成本：每笔成交后重算 =（累计买入金额 − 累计卖出金额）/ 当前股数（卖出盈利摊低、亏损摊高）。
 // dayPnl 按成交订单分段：昨日持仓×(现价−昨收) + 今日买入×(现价−买入价) + 今日卖出×(卖价−昨收)；
 // 当日有成交的 item 额外带 dayBought/daySold/dayAvgBuy/dayAvgSell；totalDayPnl 为全部持仓当日盈亏合计。
 // pnl =（现价 − 成本价）× 股数，为持仓累计盈亏（摊薄口径，含已实现部分）。
 // 初始资金 = 171 万 + 迁移建仓部分的成本合计；totalAssets = cash + totalValue。
 // 每日盈亏：交易日 15:00 后自动记录当日账户快照（date 唯一，同日手动记录覆盖；
-// source auto=收盘自动，manual=手动；记录的是时点快照，供日后复盘每日盈亏曲线）。`,
+// source auto=收盘自动，manual=手动；记录的是时点快照，供日后复盘每日盈亏曲线）。
+// 盘中盈亏（portfolio.intraday）：交易日 9:25–15:00 每分钟自动采样一个点（key=日期:hh:mm），
+// 前端趋势图标注当日最高/最低采样点；午休（11:30–13:00）照常采样，横轴按真实分钟定位。`,
       },
       {
         op: 'alerts.list / create / delete', title: '预警 查 / 建 / 删',
@@ -3492,7 +3577,7 @@ curl -X POST http://127.0.0.1:8099/api \\
         ['快讯', 'A股 7×24 快讯：监管/宏观/行情分类标记、监管动态提醒、只看自选'],
         ['公告', '个股公告：类型分类（业绩/激励/并购/增减持/分红/融资/治理）、按代码查询、一键加自选'],
         ['微博', '微博监控（本地 Weibo Crawler）：博主筛选、互动数、已提取标记，支持「提取股票」写入自选'],
-        ['模拟仓', '带 171 万现金账户的模拟交易：买入/卖出按实时现价成交（可指定价格），成本价按成交订单摊薄重算（支持手动调整），当日盈亏分段计算（昨日持仓按昨收、今日成交按成交价）；每日盈亏记录交易日 15:00 后自动落库（可手动记录/覆盖）'],
+        ['模拟仓', '带 171 万现金账户的模拟交易：买入/卖出按实时现价成交（可指定价格），成本价按成交订单摊薄重算（支持手动调整），当日盈亏分段计算（昨日持仓按昨收、今日成交按成交价）；盘中 9:25–15:00 每分钟自动采样并实时显示当日盈亏趋势图（标注最高/最低），每日盈亏记录交易日 15:00 后自动落库（可手动记录/覆盖）'],
         ['选股', '按涨跌幅/成交额/换手/市值排序，叠加市盈率、市值、涨幅、换手区间过滤'],
         ['回测', '双均线/MACD/RSI 策略回测，出权益曲线、收益、回撤、夏普、胜率'],
         ['预警', '设置价格/涨跌幅阈值，交易时段由定时器检查并标记「已触发」'],

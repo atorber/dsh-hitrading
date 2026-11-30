@@ -61,6 +61,7 @@ curl -s -X POST http://127.0.0.1:8099/api \
 | `portfolio.trades` / `reset` | 成交流水 / 重置模拟仓 | `count`(可选) / `keepPositions`(可选) |
 | `portfolio.daypnl` | 每日盈亏记录列表（交易日 15:00 后自动记录） | `count`(可选) |
 | `portfolio.daypnlRecord` | 手动记录当日账户盈亏（同日覆盖） | — |
+| `portfolio.intraday` | 盘中每分钟盈亏采样（交易日 9:25–15:00，趋势图数据源） | `date`(可选) |
 | `news` | 快讯/公告/龙虎榜 | `type`、`symbol`、`count` |
 | `weibo` | 微博列表（含提取标记） | `page`、`pageSize`、`userId`、`keyword`、`days` |
 | `weibo.extract` | 启动提取股票后台任务 | `batch`（1~50，默认 20）、`maxBatches` |
