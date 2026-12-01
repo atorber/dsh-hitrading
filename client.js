@@ -1213,6 +1213,7 @@ window.__ModuleLoader__.load({
      * close: 收盘记录（若已生成，作为虚线终点参考值）。
      */
     function PnlChart({ points, max, min, height = 200 }) {
+      const [hov, setHov] = useState(null); // 悬停命中的采样点（最近邻）
       if (!points || points.length < 2) return null;
       const W = 780, H = height;
       const padL = 60, padR = 14, padT = 16, padB = 24;
@@ -1246,6 +1247,36 @@ window.__ModuleLoader__.load({
             h('title', null, `${label} ${p.t}：${p.totalDayPnl >= 0 ? '+' : ''}${fmt(p.totalDayPnl)}`)),
           h('text', { x: Math.min(Math.max(x(p.minutes), padL + 24), W - padR - 24), y: y(p.totalDayPnl) + (cls === 'max' ? -7 : 13), textAnchor: 'middle', fontSize: 9.5, fontWeight: 600, fill: color, style: { fontVariantNumeric: 'tabular-nums' } }, txt));
       };
+      // 悬停：把鼠标横坐标换算成分钟，命中最近采样点（限当日有数据的分钟范围）
+      const onMove = (e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        if (!r.width) return;
+        const vx = ((e.clientX - r.left) / r.width) * W;
+        let best = null, bd = Infinity;
+        for (const p of points) {
+          if (p.totalDayPnl == null) continue;
+          const d = Math.abs(x(p.minutes) - vx);
+          if (d < bd) { bd = d; best = p; }
+        }
+        setHov(best); // 落在绘图区内即吸附最近采样点（采样密集时即悬停分钟，稀疏时取最近点）
+      };
+      // crosshair + 数值气泡（跟随命中的采样点，靠边自动左翻）
+      const tip = (() => {
+        if (!hov) return null;
+        const hx = x(hov.minutes), hy = y(hov.totalDayPnl);
+        const pnl = `${hov.totalDayPnl >= 0 ? '+' : ''}${fmt(hov.totalDayPnl)}`;
+        const color = hov.totalDayPnl >= 0 ? '#e63946' : '#2a9d8f';
+        const lines = [`${hov.t}　${hov.date || ''}`.trim(), `当日盈亏 ${pnl}`];
+        if (hov.totalAssets != null) lines.push(`总资产 ${fmt(hov.totalAssets)}`);
+        const bw = 128, bh = 14 + lines.length * 13;
+        const bx = hx + 12 + bw > W - padR ? hx - 12 - bw : hx + 12;
+        const by = Math.min(Math.max(hy - bh / 2, padT), H - padB - bh);
+        return h('g', { className: 'htx-pnlTip' },
+          h('line', { x1: hx, y1: padT, x2: hx, y2: H - padB, stroke: 'var(--dsw-alias-border-l2, #bbb)', strokeWidth: 1, strokeDasharray: '3 3' }),
+          h('circle', { cx: hx, cy: hy, r: 4.5, fill: '#2f6fed', stroke: 'var(--dsw-alias-bg-card, #fff)', strokeWidth: 1.5 }),
+          h('rect', { x: bx, y: by, width: bw, height: bh, rx: 4, fill: 'var(--dsw-alias-bg-card, #fff)', stroke: 'var(--dsw-alias-border-l2, #ddd)', strokeWidth: 1, opacity: 0.96 }),
+          lines.map((tx, i) => h('text', { key: i, x: bx + 9, y: by + 16 + i * 13, fontSize: 10.5, fill: i === 1 ? color : 'var(--dsw-alias-label-secondary, #555)', fontWeight: i === 1 ? 600 : 400, style: { fontVariantNumeric: 'tabular-nums' } }, tx)));
+      })();
       return h('svg', { viewBox: `0 0 ${W} ${H}`, style: { width: '100%', height: 'auto', display: 'block' }, role: 'img', 'aria-label': '当日盈亏分时趋势图' },
         h('g', null, grid),
         // 0 轴加粗已在 grid 内（t≈0 时 strokeDasharray 0）；午休分隔线 11:30-13:00
@@ -1255,7 +1286,9 @@ window.__ModuleLoader__.load({
         // 最新点空心圆
         (() => { const p = points[points.length - 1]; return h('circle', { cx: x(p.minutes), cy: y(p.totalDayPnl), r: 3, fill: '#2f6fed' }, h('title', null, `${p.t}：${p.totalDayPnl >= 0 ? '+' : ''}${fmt(p.totalDayPnl)}`)); })(),
         h('g', null, marker(max, 'max', '#e63946', '最高'), marker(min, 'min', '#2a9d8f', '最低')),
-        h('g', null, xt.map(([m, lb]) => h('text', { key: lb, x: Math.min(x(m), W - padR - 12), y: H - 7, textAnchor: 'middle', fontSize: 9.5, fill: 'var(--dsw-alias-label-tertiary)' }, lb))));
+        h('g', null, xt.map(([m, lb]) => h('text', { key: lb, x: Math.min(x(m), W - padR - 12), y: H - 7, textAnchor: 'middle', fontSize: 9.5, fill: 'var(--dsw-alias-label-tertiary)' }, lb))),
+        tip,
+        h('rect', { x: padL, y: padT, width: W - padL - padR, height: H - padT - padB, fill: 'transparent', style: { cursor: 'crosshair' }, onMouseMove: onMove, onMouseLeave: () => setHov(null) }));
     }
     const pctStr = (v) => (v == null ? '-' : `${v > 0 ? '+' : ''}${v}%`);
 
@@ -2100,7 +2133,7 @@ window.__ModuleLoader__.load({
           return h('div', { style: { marginTop: 12 } },
             h('div', { className: 'htx-row', style: { marginBottom: 6 } },
               h('p', { className: 'htx-metricLabel', style: { marginBottom: 0 } }, `当日盈亏趋势（${iv.date}${inSession ? ' · 盘中实时' : ' · 已收盘'}）`),
-              h('span', { className: 'htx-meta' }, `${pts.length} 个采样点 · 9:25 起每分钟自动落盘${intraday.refreshing ? ' · 刷新中…' : ''}`)),
+              h('span', { className: 'htx-meta' }, `${pts.length} 个采样点 · 9:25 起每分钟自动落盘 · 悬停查看分钟数值${intraday.refreshing ? ' · 刷新中…' : ''}`)),
             h(PnlChart, { points: pts, max: iv.max, min: iv.min }),
             h('p', { className: 'htx-meta', style: { marginTop: 4 } },
               `最高 ${iv.max ? `${iv.max.t} ${iv.max.totalDayPnl >= 0 ? '+' : ''}${fmt(iv.max.totalDayPnl)}` : '-'} · 最低 ${iv.min ? `${iv.min.t} ${iv.min.totalDayPnl >= 0 ? '+' : ''}${fmt(iv.min.totalDayPnl)}` : '-'}${iv.close ? ` · 收盘记录 ${iv.close.totalDayPnl >= 0 ? '+' : ''}${fmt(iv.close.totalDayPnl)}` : ''}${intraday.error ? ` · 采样查询失败：${intraday.error}` : ''}`));
