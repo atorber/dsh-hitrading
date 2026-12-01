@@ -989,6 +989,23 @@ window.__ModuleLoader__.load({
         ),
         // 股票池方法论说明卡（可折叠）
         h(MethodCard),
+        // 关注度快速筛选：多选切换（与表头 ColFilter 共享 tierSel）
+        h('div', { className: 'htx-chipRow' },
+          h('span', { className: 'htx-tagCloudLabel' }, '关注度'),
+          [{ value: 'basic', label: '基础股' }, { value: 'selected', label: '精选股' }, { value: 'trading', label: '交易股' }].map((o) => {
+            const on = tierSel != null && tierSel.includes(o.value);
+            const count = items.filter((i) => (i.tier || 'basic') === o.value).length;
+            return h('button', {
+              key: o.value, type: 'button',
+              className: 'htx-tag' + (on ? ' htx-tagOn' : ''),
+              title: on ? '点击取消该关注度筛选' : `点击只看${o.label}（${count} 只）`,
+              onClick: () => setTierSel(on ? (tierSel.length > 1 ? tierSel.filter((x) => x !== o.value) : null) : [...(tierSel || []), o.value]),
+            }, `${o.label} ${count}`);
+          }),
+          tierSel != null && tierSel.length ? h('button', {
+            type: 'button', className: 'htx-tag', style: { borderStyle: 'dashed' },
+            onClick: () => setTierSel(null),
+          }, '清除') : null),
         // 领域快速筛选：单选切换（与表头 ColFilter 共享 domainSel）
         h('div', { className: 'htx-chipRow' },
           h('span', { className: 'htx-tagCloudLabel' }, '领域'),

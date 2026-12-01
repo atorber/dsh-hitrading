@@ -18,6 +18,7 @@ git push origin main --follow-tags
 打上 `v*.*.*` 标签后，`.github/workflows/release.yml` 会校验 tag 与 `package.json` 的版本一致，再打包并发布 GitHub Release。
 
 ## [Unreleased]
+- 自选页新增「关注度」快速筛选条（基础股/精选股/交易股 chips，多选可叠加，与表头筛选共享状态）。
 - 模拟仓「当日盈亏趋势图」鼠标悬停显示对应分钟的数值气泡（时间/当日盈亏/总资产，十字线跟随，靠边自动翻转）。
 
 ### 新增
