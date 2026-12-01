@@ -1257,6 +1257,19 @@ window.__ModuleLoader__.load({
       // 午休已压缩，折线/面积全程连续
       const path = points.map((p, i) => `${i ? 'L' : 'M'}${x(p.minutes).toFixed(1)},${y(p.totalDayPnl).toFixed(1)}`).join(' ');
       const area = `${path} L${x(points[points.length - 1].minutes).toFixed(1)},${zero} L${x(points[0].minutes).toFixed(1)},${zero} Z`;
+      // 均值线：开仓以来逐点累计平均（截至今日采样点的算术平均），展示当日盈亏的整体中枢
+      const avgPts = [];
+      {
+        let sum = 0;
+        for (let i = 0; i < points.length; i++) {
+          const v = points[i].totalDayPnl;
+          if (v == null) continue;
+          sum += v;
+          avgPts.push([x(points[i].minutes), y(sum / (i + 1))]);
+        }
+      }
+      const avgPath = avgPts.length > 1 ? avgPts.map(([px, py], i) => `${i ? 'L' : 'M'}${px.toFixed(1)},${py.toFixed(1)}`).join(' ') : null;
+      const avgNow = avgPts.length ? (() => { let s = 0, n = 0; for (const p of points) { if (p.totalDayPnl == null) continue; s += p.totalDayPnl; n++; } return s / n; })() : null;
       // 时刻轴刻度（压缩轴，分钟为真实交易分钟，x() 内部做 cm 压缩）：9:30 / 10:30 / 11:30|13:00（同一格）/ 14:00 / 15:00
       const xt = [[570, '9:30'], [630, '10:30'], [690, '11:30/13:00'], [840, '14:00'], [900, '15:00']];
       const marker = (p, cls, color, label) => {
@@ -1307,9 +1320,11 @@ window.__ModuleLoader__.load({
         // 0 轴加粗已在 grid 内（t≈0 时 strokeDasharray 0）；压缩轴下 11:30 与 13:00 重合于同一格，无空白区，无需分隔线
         h('path', { d: area, fill: 'var(--dsw-alias-state-success-primary, #2a9d8f)', opacity: 0.08 }),
         h('path', { d: path, fill: 'none', stroke: '#2f6fed', strokeWidth: 1.8, strokeLinejoin: 'round' }),
+        avgPath && h('path', { d: avgPath, fill: 'none', stroke: '#b8860b', strokeWidth: 1.2, strokeDasharray: '5 4', strokeLinejoin: 'round' }),
         // 最新点空心圆
         (() => { const p = points[points.length - 1]; return h('circle', { cx: x(p.minutes), cy: y(p.totalDayPnl), r: 3, fill: '#2f6fed' }, h('title', null, `${p.t}：${p.totalDayPnl >= 0 ? '+' : ''}${fmt(p.totalDayPnl)}`)); })(),
         h('g', null, marker(max, 'max', '#e63946', '最高'), marker(min, 'min', '#2a9d8f', '最低')),
+        avgNow != null && h('text', { x: W - padR - 4, y: y(avgNow) - 4, textAnchor: 'end', fontSize: 9.5, fontWeight: 600, fill: '#b8860b', style: { fontVariantNumeric: 'tabular-nums' } }, `均值 ${avgNow >= 0 ? '+' : ''}${yi(avgNow, 0)}`),
         h('g', null, xt.map(([m, lb]) => h('text', { key: lb, x: Math.min(x(m), W - padR - 12), y: H - 7, textAnchor: 'middle', fontSize: 9.5, fill: 'var(--dsw-alias-label-tertiary)' }, lb))),
         tip,
         h('rect', { x: padL, y: padT, width: W - padL - padR, height: H - padT - padB, fill: 'transparent', style: { cursor: 'crosshair' }, onMouseMove: onMove, onMouseLeave: () => setHov(null) }));
@@ -2171,7 +2186,7 @@ window.__ModuleLoader__.load({
                   iv.indexWater != null && h('span', { style: { fontVariantNumeric: 'tabular-nums' }, title: '沪深300 同口径水位（截至同一时刻）' }, ` · 沪深300 ${iv.indexWater}%`),
                   rel != null && h('span', { style: { fontVariantNumeric: 'tabular-nums', fontWeight: 600, color: rel >= 0 ? '#e63946' : '#2a9d8f' }, title: '账户水位 − 指数水位：正 = 账户强于大盘，负 = 弱于大盘（分离市场因素）' }, ` · ${rel >= 0 ? '强于大盘 +' : '弱于大盘 '}${rel}`));
               })(),
-              h('span', { className: 'htx-meta' }, `${pts.length} 个采样点 · 9:25 起每分钟自动落盘 · 悬停查看分钟数值${intraday.refreshing ? ' · 刷新中…' : ''}`)),
+              h('span', { className: 'htx-meta' }, `${pts.length} 个采样点 · 9:25 起每分钟自动落盘 · 橙色虚线=当日均值 · 悬停查看分钟数值${intraday.refreshing ? ' · 刷新中…' : ''}`)),
             h(PnlChart, { points: pts, max: iv.max, min: iv.min }),
             h('p', { className: 'htx-meta', style: { marginTop: 4 } },
               `最高 ${iv.max ? `${iv.max.t} ${iv.max.totalDayPnl >= 0 ? '+' : ''}${fmt(iv.max.totalDayPnl)}` : '-'} · 最低 ${iv.min ? `${iv.min.t} ${iv.min.totalDayPnl >= 0 ? '+' : ''}${fmt(iv.min.totalDayPnl)}` : '-'}${iv.range != null ? ` · 日内振幅 ${fmt(iv.range)}` : ''}${iv.close ? ` · 收盘记录 ${iv.close.totalDayPnl >= 0 ? '+' : ''}${fmt(iv.close.totalDayPnl)}` : ''}${intraday.error ? ` · 采样查询失败：${intraday.error}` : ''}`));
