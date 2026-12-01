@@ -1278,13 +1278,18 @@ window.__ModuleLoader__.load({
         setHov(best); // 落在绘图区内即吸附最近采样点（采样密集时即悬停分钟，稀疏时取最近点）
       };
       // crosshair + 数值气泡（跟随命中的采样点，靠边自动左翻）
+      // 水位色阶：≥60 红（日内高位）· ≤30 绿（日内低位）· 其余蓝（中性）
+      const waterCls = (w) => (w >= 60 ? '#e63946' : w <= 30 ? '#2a9d8f' : '#2f6fed');
+      const rawLo = Math.min(...vals), rawHi = Math.max(...vals), rawRg = rawHi - rawLo;
+      const waterAt = (v) => (rawRg > 1e-6 ? Math.round(((v - rawLo) / rawRg) * 100) : 50);
       const tip = (() => {
         if (!hov) return null;
         const hx = x(hov.minutes), hy = y(hov.totalDayPnl);
         const pnl = `${hov.totalDayPnl >= 0 ? '+' : ''}${fmt(hov.totalDayPnl)}`;
         const color = hov.totalDayPnl >= 0 ? '#e63946' : '#2a9d8f';
-        const lines = [`${hov.t}`, `当日盈亏 ${pnl}`];
-        if (hov.totalAssets != null) lines.push(`总资产 ${fmt(hov.totalAssets)}`);
+        const wl = waterAt(hov.totalDayPnl);
+        const lines = [{ tx: hov.t }, { tx: `当日盈亏 ${pnl}`, color, bold: true }, { tx: `水位 ${wl}%`, color: waterCls(wl) }];
+        if (hov.totalAssets != null) lines.splice(2, 0, { tx: `总资产 ${fmt(hov.totalAssets)}` });
         const bw = 104, bh = 14 + lines.length * 13;
         const bx = hx + 12 + bw > W - padR ? hx - 12 - bw : hx + 12;
         const by = Math.min(Math.max(hy - bh / 2, padT), H - padB - bh);
@@ -1292,7 +1297,7 @@ window.__ModuleLoader__.load({
           h('line', { x1: hx, y1: padT, x2: hx, y2: H - padB, stroke: 'var(--dsw-alias-border-l2, #bbb)', strokeWidth: 1, strokeDasharray: '3 3' }),
           h('circle', { cx: hx, cy: hy, r: 4.5, fill: '#2f6fed', stroke: 'var(--dsw-alias-bg-card, #fff)', strokeWidth: 1.5 }),
           h('rect', { x: bx, y: by, width: bw, height: bh, rx: 4, fill: 'var(--dsw-alias-bg-card, #fff)', stroke: 'var(--dsw-alias-border-l2, #ddd)', strokeWidth: 1, opacity: 0.96 }),
-          lines.map((tx, i) => h('text', { key: i, x: bx + 9, y: by + 16 + i * 13, fontSize: 10.5, fill: i === 1 ? color : 'var(--dsw-alias-label-secondary, #555)', fontWeight: i === 1 ? 600 : 400, style: { fontVariantNumeric: 'tabular-nums' } }, tx)));
+          lines.map((ln, i) => h('text', { key: i, x: bx + 9, y: by + 16 + i * 13, fontSize: 10.5, fill: ln.color || 'var(--dsw-alias-label-secondary, #555)', fontWeight: ln.bold ? 600 : 400, style: { fontVariantNumeric: 'tabular-nums' } }, ln.tx)));
       })();
       return h('svg', { viewBox: `0 0 ${W} ${H}`, style: { width: '100%', height: 'auto', display: 'block' }, role: 'img', 'aria-label': '当日盈亏分时趋势图' },
         h('g', null, grid),
@@ -2150,10 +2155,15 @@ window.__ModuleLoader__.load({
           return h('div', { style: { marginTop: 12 } },
             h('div', { className: 'htx-row', style: { marginBottom: 6 } },
               h('p', { className: 'htx-metricLabel', style: { marginBottom: 0 } }, `当日盈亏趋势（${iv.date}${inSession ? ' · 盘中实时' : ' · 已收盘'}）`),
+              iv.water != null && h('span', { className: 'htx-meta', title: '水位 =（当前盈亏 − 日内最低）÷（日内最高 − 日内最低），0~100% 表示当前盈亏在一天中的相对位置', style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
+                '水位',
+                h('span', { style: { position: 'relative', width: 72, height: 8, borderRadius: 4, background: 'var(--dsw-alias-bg-inset, rgba(127,127,127,.15))', overflow: 'hidden', display: 'inline-block' } },
+                  h('span', { style: { position: 'absolute', left: 0, top: 0, bottom: 0, width: `${Math.min(100, Math.max(0, iv.water))}%`, background: iv.water >= 60 ? '#e63946' : iv.water <= 30 ? '#2a9d8f' : '#2f6fed', opacity: 0.8, borderRadius: 4, transition: 'width .3s' } })),
+                h('span', { style: { fontVariantNumeric: 'tabular-nums', color: iv.water >= 60 ? '#e63946' : iv.water <= 30 ? '#2a9d8f' : undefined, fontWeight: 600 } }, `${iv.water}%`)),
               h('span', { className: 'htx-meta' }, `${pts.length} 个采样点 · 9:25 起每分钟自动落盘 · 悬停查看分钟数值${intraday.refreshing ? ' · 刷新中…' : ''}`)),
             h(PnlChart, { points: pts, max: iv.max, min: iv.min }),
             h('p', { className: 'htx-meta', style: { marginTop: 4 } },
-              `最高 ${iv.max ? `${iv.max.t} ${iv.max.totalDayPnl >= 0 ? '+' : ''}${fmt(iv.max.totalDayPnl)}` : '-'} · 最低 ${iv.min ? `${iv.min.t} ${iv.min.totalDayPnl >= 0 ? '+' : ''}${fmt(iv.min.totalDayPnl)}` : '-'}${iv.close ? ` · 收盘记录 ${iv.close.totalDayPnl >= 0 ? '+' : ''}${fmt(iv.close.totalDayPnl)}` : ''}${intraday.error ? ` · 采样查询失败：${intraday.error}` : ''}`));
+              `最高 ${iv.max ? `${iv.max.t} ${iv.max.totalDayPnl >= 0 ? '+' : ''}${fmt(iv.max.totalDayPnl)}` : '-'} · 最低 ${iv.min ? `${iv.min.t} ${iv.min.totalDayPnl >= 0 ? '+' : ''}${fmt(iv.min.totalDayPnl)}` : '-'}${iv.range != null ? ` · 日内振幅 ${fmt(iv.range)}` : ''}${iv.close ? ` · 收盘记录 ${iv.close.totalDayPnl >= 0 ? '+' : ''}${fmt(iv.close.totalDayPnl)}` : ''}${intraday.error ? ` · 采样查询失败：${intraday.error}` : ''}`));
         })(),
         showTrades && trades.value ? h('div', { style: { marginTop: 12 } },
           h('p', { className: 'htx-metricLabel', style: { marginBottom: 6 } }, '成交流水（最近在前）'),
