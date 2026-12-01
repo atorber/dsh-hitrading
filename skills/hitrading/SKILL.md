@@ -314,6 +314,30 @@ curl -s -X POST http://127.0.0.1:8099/api -H "Content-Type: application/json" \
 
 > 预警的**定时检查**由 HiTrading 面板（Harness 运行时）执行；本服务提供规则的增删查与 `triggered` 状态读取。
 
+### 数据同步（S3）
+
+```bash
+# 查看配置（SecretKey 掩码返回）
+curl -s "http://127.0.0.1:8099/api?op=sync.config.get"
+
+# 配置任意 S3 兼容存储（AWS S3 / 阿里云 OSS / 腾讯云 COS / MinIO / 浪潮云 OSS…）
+curl -s -X POST http://127.0.0.1:8099/api -H "Content-Type: application/json" \
+  -d '{"op":"sync.config.set","args":{"endpoint":"https://oss.cn-north-3.inspurcloudoss.com","bucket":"mybucket","prefix":"hitrading","region":"cn-north-3","accessKeyId":"AK...","secretAccessKey":"SK..."}}'
+
+# 测试连接 / 上传备份（latest 覆盖 + history 按次版本）
+curl -s "http://127.0.0.1:8099/api?op=sync.test"
+curl -s -X POST http://127.0.0.1:8099/api -H "Content-Type: application/json" -d '{"op":"sync.push","args":{"keepVersions":true}}'
+
+# 恢复：先预览差异（dryRun，逐表 remoteCount/localCount/toUpdate/toAdd/localOnly），确认后 apply:true 写入
+curl -s -X POST http://127.0.0.1:8099/api -H "Content-Type: application/json" -d '{"op":"sync.pull"}'
+curl -s -X POST http://127.0.0.1:8099/api -H "Content-Type: application/json" -d '{"op":"sync.pull","args":{"apply":true}}'
+
+# 撤销最近一次恢复（写入前自动快照本地数据）
+curl -s -X POST http://127.0.0.1:8099/api -H "Content-Type: application/json" -d '{"op":"sync.rollback"}'
+```
+
+同步范围：`watchlist / positions / cash / trades / daily / intraday / alerts / weibo` 八张业务表；缓存类表（盘前竞价、强势股缓存）不同步。恢复为**合并式**（云端同名 key 覆盖本地，本地独有条目保留）。SecretKey 只存本机（`~/.dsh/storages/hitrading.db` 的 `sync` 表），不随备份上云。签名 AWS SigV4，零第三方依赖。
+
 ## 五、Python 封装示例
 
 ```python

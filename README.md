@@ -2,7 +2,7 @@
 
 [![npm](https://img.shields.io/npm/v/@atorber/hitrading.svg)](https://www.npmjs.com/package/@atorber/hitrading) [![CI](https://github.com/atorber/dsh-hitrading/actions/workflows/ci.yml/badge.svg)](https://github.com/atorber/dsh-hitrading/actions/workflows/ci.yml) [![Release](https://github.com/atorber/dsh-hitrading/actions/workflows/release.yml/badge.svg)](https://github.com/atorber/dsh-hitrading/releases) [![Docs](https://github.com/atorber/dsh-hitrading/actions/workflows/docs.yml/badge.svg)](https://atorber.github.io/dsh-hitrading/)
 
-运行在当前 DeepSeek Harness 内的 Cordis 插件。为 Agent 提供 **14 个 A股工具**，并在 Web GUI 左侧栏挂出 **HiTrading 交互控制台**（16 个 Tab，所有模块都有 UI）。
+运行在当前 DeepSeek Harness 内的 Cordis 插件。为 Agent 提供 **15 个 A股工具**，并在 Web GUI 左侧栏挂出 **HiTrading 交互控制台**（17 个 Tab，所有模块都有 UI）。
 
 > 纯分析与跟踪，**不连接券商、不真实下单**；所有结论附投资风险提示，数据来自公开免费接口。
 
@@ -10,7 +10,7 @@
 
 ## 交互控制台（UI）
 
-左侧栏点 HiTrading 图标打开，含 16 个 Tab，全部通过 `/api/hitrading` 实时读写 Host 数据：
+左侧栏点 HiTrading 图标打开，含 17 个 Tab，全部通过 `/api/hitrading` 实时读写 Host 数据：
 
 | Tab | 能做什么 |
 |---|---|
@@ -27,7 +27,8 @@
 | 选股 | 排序字段 + 区间过滤（市盈率/市值/涨跌幅/换手）+ 结果表 |
 | 回测 | 策略选择 + 参数 + **权益曲线图** + 收益/回撤/夏普/胜率 |
 | 预警 | 价格/涨跌幅规则增删 + 触发状态 |
-| Agent 技能 | 14 个工具的提示词示例（可复制 / **一键试用**：新开一个会话并把提示词填进输入框，确认后回车发送）+ 给其他 Agent 安装 SKILL.md 的说明与全文 |
+| 数据同步 | S3 备份/恢复：配置桶与 AK/SK、上传备份（latest+history）、恢复预览/写入、撤销恢复 |
+| Agent 技能 | 15 个工具的提示词示例（可复制 / **一键试用**：新开一个会话并把提示词填进输入框，确认后回车发送）+ 给其他 Agent 安装 SKILL.md 的说明与全文 |
 | API | 独立 HTTP 服务接口文档（参数表 + 请求/响应示例） |
 | 使用说明 | 整体上手引导、Tab 速览、数据与存储说明 |
 
@@ -49,6 +50,7 @@
 | `hitrading_news` | 快讯 / 个股公告 / 龙虎榜（东方财富） |
 | `hitrading_backtest` | 内置策略回测（双均线/MACD/RSI） |
 | `hitrading_alert` | 价格/涨跌幅预警（定时器轮询，GUI 内看触发状态） |
+| `hitrading_sync` | 数据同步（S3）：自选/模拟仓/预警备份到任意 S3 兼容存储（AWS/阿里云/腾讯云/浪潮云/MinIO…），latest + history 版本，合并式恢复、可撤销 |
 
 ## 数据持久化
 
@@ -195,7 +197,7 @@ git clone https://github.com/atorber/dsh-hitrading.git
 # 在 Harness 内：plugin_manager install_bundle target=<仓库绝对路径>
 ```
 
-安装后 `hitrading` 插件激活，在左侧栏出现 HiTrading 图标与面板，对话中可用上述 14 个工具。
+安装后 `hitrading` 插件激活，在左侧栏出现 HiTrading 图标与面板，对话中可用上述 15 个工具。
 
 ## 本地开发注意
 

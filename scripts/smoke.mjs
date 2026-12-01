@@ -101,5 +101,37 @@ const bogus = await get('/api?op=__nope__');
 if (bogus.status === 200) fail('未知 op 返回了 200，应报错');
 console.log('  ✓ 未知 op 正确报错');
 
+// 8. 数据同步（S3）：起一个假 S3（本地 http server），验证 config.set → test → push → pull(dryRun)
+{
+  const { createServer } = await import('node:http');
+  const store = new Map();
+  const fakeS3 = createServer((req, res) => {
+    if (req.method === 'PUT') {
+      const chunks = [];
+      req.on('data', (c) => chunks.push(c));
+      req.on('end', () => { store.set(req.url, Buffer.concat(chunks)); res.writeHead(200); res.end(); });
+    } else if (req.method === 'GET') {
+      const b = store.get(req.url);
+      if (b) { res.writeHead(200); res.end(b); } else { res.writeHead(404); res.end(); }
+    } else { res.writeHead(200); res.end(); }
+  });
+  await new Promise((r) => fakeS3.listen(0, '127.0.0.1', r));
+  const port = fakeS3.address().port;
+  const post = async (op, args) => (await fetch(`http://127.0.0.1:${PORT}/api`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op, args }) })).json();
+  try {
+    const cs = await post('sync.config.set', { endpoint: `http://127.0.0.1:${port}`, bucket: 'smoke-bucket', prefix: 'hitrading', region: 'us-east-1', accessKeyId: 'AKSMOKE', secretAccessKey: 'SKSMOKE' });
+    if (!cs.ok || !cs.value?.config?.secretAccessKey?.includes('****')) fail('sync.config.set 掩码异常');
+    const ct = await post('sync.test', {});
+    if (!ct.ok) fail(`sync.test 失败：${ct.error}`);
+    const cp = await post('sync.push', { keepVersions: true });
+    if (!cp.ok || !cp.value?.key?.endsWith('.json')) fail(`sync.push 失败：${JSON.stringify(cp).slice(0, 200)}`);
+    const cd = await post('sync.pull', {});
+    if (!cd.ok || !cd.value?.dryRun || !Array.isArray(cd.value?.plan)) fail('sync.pull 预览异常');
+    console.log(`  ✓ 数据同步 ok（push ${cp.value.bytes}B → ${cp.value.key}，pull 预览 ${cd.value.plan.length} 张表）`);
+  } finally {
+    fakeS3.close();
+  }
+}
+
 cleanup();
 console.log('smoke ok');

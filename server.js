@@ -29,6 +29,7 @@ const tables = {
   auction: store.table('auction'), // 盘前竞价 9:25 定格快照
   daily: store.table('daily'), // 模拟仓每日盈亏记录（按北京时间日期）
   intraday: store.table('intraday'), // 模拟仓盘中每分钟盈亏采样（key=日期:hhmm）
+  sync: store.table('sync'),   // S3 数据同步配置与状态
 };
 
 const json = (res, status, payload) => {

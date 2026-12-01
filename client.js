@@ -70,6 +70,13 @@ window.__ModuleLoader__.load({
 .htx-btnDim{color:var(--dsw-alias-label-tertiary)}
 .htx-btnSm{height:24px;padding:0 9px;font-size:11.5px;border-radius:7px}
 .htx-btnAccent{color:var(--dsw-alias-state-business-primary);border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 45%,transparent)}
+.htx-syncForm{display:grid;grid-template-columns:repeat(2,minmax(220px,1fr));gap:10px 16px;margin:10px 0}
+.htx-syncField{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--dsw-alias-label-secondary)}
+.htx-syncField .htx-input{width:100%}
+.htx-syncBtns{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;margin-top:2px}
+.htx-syncResult{margin:8px 0 0;padding:10px 12px;border:1px solid var(--dsw-alias-border-l3);border-radius:8px;background:var(--dsw-alias-bg-secondary);font-size:12px;white-space:pre-wrap;word-break:break-all}
+.htx-syncErr{color:var(--dsw-alias-state-error-primary)}
+.htx-syncState{margin-top:8px;font-size:12px;color:var(--dsw-alias-label-tertiary);display:grid;gap:2px}
 .htx-btnAccent:hover:not(:disabled){background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 8%,transparent);border-color:var(--dsw-alias-state-business-primary)}
 .htx-rowBtns{display:inline-flex;gap:5px;white-space:nowrap}
 .htx-intent{display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border:1px solid var(--dsw-alias-border-l3);border-radius:7px;background:var(--dsw-alias-interactive-bg-hover);font-size:11.5px;color:var(--dsw-alias-label-secondary);white-space:nowrap}
@@ -3008,6 +3015,37 @@ POST /api/hitrading
   "message": "已处理 6 条微博，新增 1 只、更新 1 只" } }`,
       },
       {
+        op: 'sync', title: '数据同步（S3 备份/恢复）',
+        params: [
+          ['action', 'string', '是', 'config.get 查看配置 / config.set 保存配置 / test 测试连接 / push 上传备份 / pull 恢复 / rollback 撤销恢复'],
+          ['endpoint / bucket / prefix / region', 'string', '否', '连接信息（config.set；prefix 默认 hitrading）'],
+          ['accessKeyId / secretAccessKey', 'string', '否', '密钥（config.set；sk 不传沿用旧值，返回时掩码）'],
+          ['clear', 'boolean', '否', 'config.set 传 true 清空连接配置'],
+          ['apply', 'boolean', '否', 'pull 时传 true 才写入本地（默认预览差异）'],
+          ['keepVersions', 'boolean', '否', 'push 时同时上传 history 版本，默认 true'],
+        ],
+        req: `# 配置（保存后 SecretKey 掩码返回）
+POST /api/hitrading
+{"op":"sync.config.set","args":{"endpoint":"https://oss.cn-north-3.inspurcloudoss.com","bucket":"xtrader","prefix":"hitrading","region":"cn-north-3","accessKeyId":"AK...","secretAccessKey":"SK..."}}
+
+# 测试连接 / 上传 / 恢复
+GET /api?op=sync.test
+POST /api/hitrading  {"op":"sync.push","args":{"keepVersions":true}}
+POST /api/hitrading  {"op":"sync.pull"}                  // 预览
+POST /api/hitrading  {"op":"sync.pull","args":{"apply":true}}  // 写入
+POST /api/hitrading  {"op":"sync.rollback"}`,
+        res: `// push
+{ "ok": true, "value": { "key": "hitrading-data.json",
+    "versionKey": "history/hitrading-20261201-1612.json", "bytes": 730,
+    "tables": { "watchlist": 370, "positions": 2, "cash": 1, "trades": 34, "daily": 6, "intraday": 138, "alerts": 2, "weibo": 41 } } }
+
+// pull（默认 dryRun）
+{ "ok": true, "value": { "dryRun": true, "exportedAt": "2026-12-01T08:12:51.000Z",
+    "plan": [{ "table": "watchlist", "remoteCount": 370, "localCount": 371, "toUpdate": 370, "toAdd": 0, "localOnly": 1 }] } }
+
+// pull apply → { "written": {...}, "rollback": true }；rollback → { "note": "已撤销恢复，本地数据回到恢复前快照" }`,
+      },
+      {
         op: 'powerful', title: '强势股（当日涨幅 > 7%，最近 10 个交易日）',
         params: [
           ['date', 'string', '否', '交易日 YYYY-MM-DD，默认最新交易日；仅支持最近 10 个交易日'],
@@ -3533,6 +3571,10 @@ curl -X POST http://127.0.0.1:8099/api \\
         prompts: ['看看微博上有什么新消息', '把微博里提到的股票提取出来加到自选'],
       },
       {
+        tool: 'hitrading_sync', desc: '数据同步（S3）：备份/恢复自选、模拟仓、预警到任意 S3 兼容存储',
+        prompts: ['帮我配置 S3 同步，地址 https://oss.cn-north-3.inspurcloudoss.com 桶 xtrader', '上传一次数据备份', '看看云端备份是什么时候的', '从云端恢复数据'],
+      },
+      {
         tool: 'hitrading_news', desc: '快讯 / 个股公告 / 龙虎榜',
         prompts: ['看看今日龙虎榜', '600519 最近有什么公告'],
       },
@@ -3692,6 +3734,7 @@ curl -X POST http://127.0.0.1:8099/api \\
         ['快讯', 'A股 7×24 快讯：监管/宏观/行情分类标记、监管动态提醒、只看自选'],
         ['公告', '个股公告：类型分类（业绩/激励/并购/增减持/分红/融资/治理）、按代码查询、一键加自选'],
         ['微博', '微博监控（本地 Weibo Crawler）：博主筛选、互动数、已提取标记，支持「提取股票」写入自选'],
+        ['数据同步', 'S3 备份/恢复：把自选、模拟仓、预警同步到任意 S3 兼容存储（latest + history 版本），支持跨设备恢复与撤销'],
         ['模拟仓', '带 171 万现金账户的模拟交易：买入/卖出按实时现价成交（可指定价格），成本价按成交订单摊薄重算（支持手动调整），当日盈亏分段计算（昨日持仓按昨收、今日成交按成交价）；盘中 9:25–15:00 每分钟自动采样并实时显示当日盈亏趋势图（标注最高/最低），每日盈亏记录交易日 15:00 后自动落库（可手动记录/覆盖）'],
         ['选股', '按涨跌幅/成交额/换手/市值排序，叠加市盈率、市值、涨幅、换手区间过滤'],
         ['回测', '双均线/MACD/RSI 策略回测，出权益曲线、收益、回撤、夏普、胜率'],
@@ -3701,7 +3744,7 @@ curl -X POST http://127.0.0.1:8099/api \\
       ];
       return h('div', { className: 'htx-api' },
         h2('HiTrading 是什么'),
-        block(h('p', null, '一个运行在 DeepSeek Harness 内的 A股研究助手：**14 个 Agent 工具 + 一个可交互控制台**。数据存在本机 SQLite；模拟仓只在本地记账，不连接券商、不真实下单。')),
+        block(h('p', null, '一个运行在 DeepSeek Harness 内的 A股研究助手：**15 个 Agent 工具 + 一个可交互控制台**。数据存在本机 SQLite；模拟仓只在本地记账，不连接券商、不真实下单。')),
 
         h2('三种用法'),
         block(h('p', null, h('b', null, '① 控制台：'), '点左侧栏 HiTrading 图标，用下面这些 Tab 直接点击操作。')),
@@ -3735,6 +3778,87 @@ node server.js          # 默认 http://127.0.0.1:8099
       );
     }
 
+    // ---------- 数据同步 ----------
+    function SyncView() {
+      const h2 = (t) => h('h3', { className: 'htx-apiH2' }, t);
+      const info = useData(() => api('sync.config.get'), []);
+      const [form, setForm] = useState(null); // 延迟到 info 到达后初始化（避免掩码回传清空 sk）
+      const [busy, setBusy] = useState(null);
+      const [result, setResult] = useState(null); // { kind:'ok'|'err', text }
+      const cfg = info.value?.config;
+      useEffect(() => {
+        if (info.value && !form) setForm({ endpoint: cfg?.endpoint || '', bucket: cfg?.bucket || '', prefix: cfg?.prefix || 'hitrading', region: cfg?.region || '', accessKeyId: cfg?.accessKeyId || '', secretAccessKey: '' });
+      }, [info.value, form]); // eslint-disable-line react-hooks/exhaustive-deps
+      const setF = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+      const act = async (name, run) => {
+        setBusy(name); setResult(null);
+        try { setResult({ kind: 'ok', text: await run() }); }
+        catch (e) { setResult({ kind: 'err', text: e.message }); }
+        finally { setBusy(null); }
+      };
+      const save = () => act('save', async () => {
+        const r = await api('sync.config.set', form);
+        info.reload();
+        return '已保存连接配置' + (r.config?.secretAccessKey?.includes('****') ? '（SecretKey 沿用旧值）' : '');
+      });
+      const test = () => act('test', async () => {
+        const r = await api('sync.test', form?.endpoint ? { config: form } : {});
+        return `连接成功：bucket=${r.bucket}${r.note ? ' · ' + r.note : ''}`;
+      });
+      const push = () => act('push', async () => {
+        const r = await api('sync.push', { keepVersions: true });
+        const rows = Object.entries(r.tables || {}).filter(([, n]) => n > 0).map(([t, n]) => `${t}×${n}`).join('、') || '无数据';
+        return `上传完成：${(r.bytes / 1024).toFixed(1)} KB → ${r.key}${r.versionKey ? '（版本 ' + r.versionKey + '）' : ''}｜${rows}`;
+      });
+      const pull = (apply) => act(apply ? 'apply' : 'dry', async () => {
+        const r = await api('sync.pull', apply ? { apply: true } : {});
+        if (r.dryRun) {
+          const lines = (r.plan || []).map((p) => `${p.table}: 云端 ${p.remoteCount} · 本地 ${p.localCount} · 覆盖更新 ${p.toUpdate} · 新增 ${p.toAdd} · 本地独有保留 ${p.localOnly}`).join('\n');
+          return `【预览】云端备份导出于 ${r.exportedAt?.slice(0, 19).replace('T', ' ')}\n${lines}\n\n确认后点「恢复（写入）」执行；写入前会自动快照本地数据。`;
+        }
+        const rows = Object.entries(r.written || {}).filter(([, n]) => n > 0).map(([t, n]) => `${t}×${n}`).join('、') || '无数据';
+        return `恢复完成（合并式：云端同名条目覆盖本地，本地独有条目保留）：${rows}\n如需撤销，点「撤销恢复」。`;
+      });
+      const rollback = () => act('rollback', async () => {
+        const r = await api('sync.rollback', {});
+        return r.note || '已撤销';
+      });
+      const inp = (label, key, opts = {}) => h('label', { className: 'htx-syncField', key },
+        h('span', null, label),
+        h('input', { className: 'htx-input', type: opts.pw ? 'password' : 'text', value: form?.[key] ?? '', placeholder: opts.ph || '', disabled: busy != null, onChange: setF(key) }));
+      const btn = (label, onClick, name, accent = false) => h('button', {
+        className: 'htx-btn htx-btnSm' + (accent ? ' htx-btnAccent' : ''), disabled: busy != null || !form, onClick,
+      }, busy === name ? '…' : label);
+      return h('div', { className: 'htx-sync' },
+        h2('数据同步（S3）'),
+        h('p', { className: 'htx-chartNote' }, '把自选 / 模拟仓 / 预警 / 微博标记等业务数据备份到任意 S3 兼容存储（AWS S3、阿里云 OSS、腾讯云 COS、浪潮云 OSS、MinIO、R2…），支持跨设备恢复。上传两份：覆盖式 latest（<prefix>/hitrading-data.json）+ 按次版本（<prefix>/history/…）。AWS SigV4 签名，零第三方依赖。'),
+        h('div', { className: 'htx-syncForm' },
+          cfg == null && (info.loading || info.refreshing) ? h('p', null, '加载中…') : null,
+          form && [
+            inp('Endpoint', 'endpoint', { ph: 'https://oss.cn-north-3.inspurcloudoss.com 或 https://s3.us-east-1.amazonaws.com' }),
+            inp('Bucket', 'bucket', { ph: '桶名' }),
+            inp('路径前缀 Prefix', 'prefix', { ph: 'hitrading' }),
+            inp('Region', 'region', { ph: 'cn-north-3（AWS 可留 us-east-1）' }),
+            inp('AccessKey', 'accessKeyId'),
+            inp('SecretKey（留空沿用已保存的）', 'secretAccessKey', { pw: true }),
+            h('div', { className: 'htx-syncBtns', key: 'btns' },
+              btn('保存配置', save, 'save'),
+              btn('测试连接', test, 'test'),
+              btn('上传备份', push, 'push', true),
+              btn('恢复预览', () => pull(false), 'dry'),
+              btn('恢复（写入）', () => pull(true), 'apply'),
+              btn('撤销恢复', rollback, 'rollback')),
+          ]),
+        result && h('pre', { className: 'htx-syncResult ' + (result.kind === 'err' ? 'htx-syncErr' : '') }, result.text),
+        cfg && h('div', { className: 'htx-syncState' },
+          h('p', null, '当前配置：', h('b', null, cfg.endpoint), ' / ', h('b', null, cfg.bucket), '（prefix ', cfg.prefix, '，region ', cfg.region || '默认', '）'),
+          info.value?.lastPush && h('p', null, '上次上传：', info.value.lastPush.at?.slice(0, 19).replace('T', ' '), ' · ', (info.value.lastPush.bytes / 1024).toFixed(1), ' KB · ', info.value.lastPush.key),
+          info.value?.lastPull && h('p', null, '上次恢复：', info.value.lastPull.at?.slice(0, 19).replace('T', ' '), ' · 云端导出于 ', info.value.lastPull.restoredFrom?.slice(0, 19).replace('T', ' '))),
+        h('div', { className: 'htx-callout', style: { marginTop: 12 } },
+          '同步范围：自选、模拟仓（持仓/现金/流水/每日/盘中）、预警、微博提取标记；缓存类表（盘前竞价、强势股缓存）默认不同步。恢复为', h('b', null, '合并式'), '：云端同名条目覆盖本地，本地独有条目保留；写入前自动快照本地数据，可「撤销恢复」。SecretKey 仅存本机（~/.dsh/storages/hitrading.db 的 sync 表），不会同步上云。'),
+      );
+    }
+
     // ---------- App ----------
     const TABS = [
       { id: 'market', label: '自选', group: 'work', render: () => h(MarketView) },
@@ -3750,6 +3874,7 @@ node server.js          # 默认 http://127.0.0.1:8099
       { id: 'screen', label: '选股', group: 'work', render: () => h(ScreenView) },
       { id: 'backtest', label: '回测', group: 'work', render: () => h(BacktestView) },
       { id: 'alerts', label: '预警', group: 'work', render: () => h(AlertsView) },
+      { id: 'sync', label: '数据同步', group: 'work', render: () => h(SyncView) },
       { id: 'skills', label: 'Agent 技能', group: 'ref', render: () => h(SkillsView) },
       { id: 'api', label: 'API', group: 'ref', render: () => h(ApiView) },
       { id: 'guide', label: '使用说明', group: 'ref', render: () => h(GuideView) },

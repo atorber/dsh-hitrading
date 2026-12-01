@@ -1,6 +1,6 @@
 ---
 title: 控制台总览
-description: HiTrading 控制台的 16 个 Tab 与整体布局
+description: HiTrading 控制台的 17 个 Tab 与整体布局
 ---
 
 import Shot from '../../../components/Shot.astro';
@@ -22,7 +22,8 @@ import Shot from '../../../components/Shot.astro';
 | 工作区 | [选股](/dsh-hitrading/guide/screen/) | 全市场排序 + 区间过滤 |
 | 工作区 | [回测](/dsh-hitrading/guide/portfolio-backtest/) | 三种内置策略的历史回测 |
 | 工作区 | [预警](/dsh-hitrading/guide/news-alerts/#预警) | 价格与涨跌幅阈值提醒 |
-| 参考 | [Agent 技能](/dsh-hitrading/tools/) | 14 个工具的可复制提示词 |
+| 工作区 | [数据同步](/dsh-hitrading/guide/overview/#数据同步s3) | S3 备份/恢复：latest + history 版本、合并式恢复、可撤销 |
+| 参考 | [Agent 技能](/dsh-hitrading/tools/) | 15 个工具的可复制提示词 |
 | 参考 | [API](/dsh-hitrading/http-api/) | 本地 HTTP 接口文档 |
 | 参考 | [使用说明](/dsh-hitrading/faq/) | 上手引导与数据说明 |
 
@@ -35,6 +36,16 @@ import Shot from '../../../components/Shot.astro';
 - **失败不丢数据**：刷新失败保留上一份数据，右上角显示「刷新失败」，悬停看原因。
 
 <Shot name="guide" alt="HiTrading 使用说明页" caption="「使用说明」Tab：整体引导、三种用法与数据来源" />
+
+## 服务状态与启停
+
+## 数据同步（S3）
+
+「数据同步」Tab 把本地业务数据（自选、模拟仓、预警、微博提取标记）备份到任意 S3 兼容存储（AWS S3、阿里云 OSS、腾讯云 COS、浪潮云 OSS、MinIO、R2…）：
+
+- **上传备份**：写两份对象——`<prefix>/hitrading-data.json`（覆盖式 latest）+ `<prefix>/history/hitrading-YYYYMMDD-HHmm.json`（按次版本）。
+- **恢复**：先「恢复预览」逐表对比（云端条数 / 本地条数 / 覆盖更新 / 新增 / 本地独有保留），确认后「恢复（写入）」；写入前自动快照本地，可一键「撤销恢复」。
+- **安全**：恢复为合并式（云端同名条目覆盖本地，本地独有条目保留）；SecretKey 只存本机，不随备份上云；AWS SigV4 签名，零第三方依赖。
 
 ## 服务状态与启停
 

@@ -355,6 +355,33 @@ function renderAlerts(v) {
   ], '预警规则为空。');
 }
 
+function renderSync(v) {
+  if (v.error) return `HiTrading 数据同步失败：${v.error}`;
+  const f = (s) => (s == null ? '-' : s);
+  if (v.config) {
+    const lines = [
+      `## 数据同步（S3）`,
+      `连接：${f(v.config.endpoint)} / ${f(v.config.bucket)}（prefix ${f(v.config.prefix)}，region ${f(v.config.region) || '默认'}）`,
+    ];
+    if (v.lastPush) lines.push(`上次上传：${v.lastPush.at?.slice(0, 19).replace('T', ' ')} · ${(v.lastPush.bytes / 1024).toFixed(1)} KB · ${v.lastPush.key}`);
+    if (v.lastPull) lines.push(`上次恢复：${v.lastPull.at?.slice(0, 19).replace('T', ' ')} · 云端导出于 ${v.lastPull.restoredFrom?.slice(0, 19).replace('T', ' ')}`);
+    if (v.note) lines.push(v.note);
+    return lines.join('\n');
+  }
+  if (v.ok != null && v.bucket) return `S3 连接成功：bucket=${v.bucket}${v.note ? ' · ' + v.note : ''}`;
+  if (v.key) {
+    const rows = Object.entries(v.tables || {}).filter(([, n]) => n > 0).map(([t, n]) => `${t}×${n}`).join('、');
+    return `上传完成：${(v.bytes / 1024).toFixed(1)} KB → ${v.key}${v.versionKey ? `（版本 ${v.versionKey}）` : ''}｜${rows || '无数据'}`;
+  }
+  if (v.dryRun) {
+    const lines = (v.plan || []).map((p) => `${p.table}: 云端 ${p.remoteCount} · 本地 ${p.localCount} · 覆盖更新 ${p.toUpdate} · 新增 ${p.toAdd} · 本地独有保留 ${p.localOnly}`);
+    return `恢复预览（云端导出于 ${v.exportedAt?.slice(0, 19).replace('T', ' ')}）：\n${lines.join('\n')}\n确认后用 apply:true 执行。`;
+  }
+  if (v.written) return `恢复完成（合并式）：${Object.entries(v.written).map(([t, n]) => `${t}×${n}`).join('、')}`;
+  if (v.note) return v.note;
+  return JSON.stringify(v).slice(0, 400);
+}
+
 function renderNews(v) {
   if (v.error) return `HiTrading 资讯查询失败：${v.error}`;
   const items = v.items ?? [];
@@ -398,6 +425,7 @@ export function apply(ctx) {
     auction: store.table('auction'),     // 盘前竞价 9:25 定格快照（按交易日）
     daily: store.table('daily'),         // 模拟仓每日盈亏记录（按北京时间日期，收盘后自动+手动）
     intraday: store.table('intraday'),   // 模拟仓盘中每分钟盈亏采样（key=日期:hhmm，9:25–15:00）
+    sync: store.table('sync'),           // S3 数据同步配置与状态（key=config/last-push/last-pull）
   };
 
   // 微博「提取股票」：用会话默认模型解析微博正文里的 A股标的
@@ -910,6 +938,35 @@ export function apply(ctx) {
     output: { schema: { type: 'json' }, render: (_a, v) => [{ type: 'text', text: renderAlerts(v) }] },
     execute: ({ action, symbol, condition, value, id }) => runOp(`alerts.${action}`, { symbol, condition, value, id }, tables),
     presentCall: (a) => ({ card: 'generic', title: '预警管理', rawInput: a }),
+  }));
+
+  // 15) 数据同步
+  ctx.tools.register(defineTool({
+    name: 'hitrading_sync',
+    description: '数据同步（S3）：配置任意 S3 兼容存储（AWS S3/阿里云 OSS/腾讯云 COS/MinIO…）的 endpoint、bucket、prefix、AK/SK，把自选、模拟仓、预警等业务数据备份上云（latest 覆盖 + history 版本），或从云端恢复到本机（合并式恢复，写入前自动快照本地，可撤销）。',
+    parameters: {
+      action: { type: 'string', required: true, enum: ['config.get', 'config.set', 'test', 'push', 'pull', 'rollback'], description: 'config.get 查看配置 / config.set 保存配置 / test 测试连接 / push 上传备份 / pull 恢复（默认预览，apply:true 才写入）/ rollback 撤销最近一次恢复' },
+      endpoint: { type: 'string', description: 'S3 兼容服务地址，如 https://s3.us-east-1.amazonaws.com 或 https://oss.cn-north-3.inspurcloudoss.com（config.set）' },
+      bucket: { type: 'string', description: '桶名（config.set）' },
+      prefix: { type: 'string', description: '桶内路径前缀，默认 hitrading（config.set）' },
+      region: { type: 'string', description: '区域，如 cn-north-3 / us-east-1（config.set）' },
+      accessKeyId: { type: 'string', description: 'AccessKey（config.set）' },
+      secretAccessKey: { type: 'string', description: 'SecretKey（config.set；不传则沿用已保存的）' },
+      clear: { type: 'boolean', description: 'config.set 时传 true 清空连接配置（含 SecretKey），回到未配置状态' },
+      apply: { type: 'boolean', description: 'pull 时传 true 才真正写入本地（默认只预览差异）' },
+      keepVersions: { type: 'boolean', description: 'push 时是否同时上传 history 版本副本，默认 true' },
+    },
+    output: { schema: { type: 'json' }, render: (_a, v) => [{ type: 'text', text: renderSync(v) }] },
+    execute: (args) => {
+      const { action, endpoint, bucket, prefix, region, accessKeyId, secretAccessKey, apply, keepVersions } = args;
+      if (action === 'config.get') return runOp('sync.config.get', {}, tables);
+      if (action === 'config.set') return runOp('sync.config.set', { endpoint, bucket, prefix, region, accessKeyId, secretAccessKey, clear: args.clear }, tables);
+      if (action === 'test') return runOp('sync.test', {}, tables);
+      if (action === 'push') return runOp('sync.push', { keepVersions }, tables);
+      if (action === 'pull') return runOp('sync.pull', { apply }, tables);
+      return runOp('sync.rollback', {}, tables);
+    },
+    presentCall: (a) => ({ card: 'generic', title: '数据同步（S3）', rawInput: { action: a.action, bucket: a.bucket } }),
   }));
 
   // 预警定时器：每 60s 检查启用中的规则（交易时段内）
