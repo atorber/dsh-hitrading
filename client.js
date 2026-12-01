@@ -1266,9 +1266,9 @@ window.__ModuleLoader__.load({
         const hx = x(hov.minutes), hy = y(hov.totalDayPnl);
         const pnl = `${hov.totalDayPnl >= 0 ? '+' : ''}${fmt(hov.totalDayPnl)}`;
         const color = hov.totalDayPnl >= 0 ? '#e63946' : '#2a9d8f';
-        const lines = [`${hov.t}　${hov.date || ''}`.trim(), `当日盈亏 ${pnl}`];
+        const lines = [`${hov.t}`, `当日盈亏 ${pnl}`];
         if (hov.totalAssets != null) lines.push(`总资产 ${fmt(hov.totalAssets)}`);
-        const bw = 128, bh = 14 + lines.length * 13;
+        const bw = 104, bh = 14 + lines.length * 13;
         const bx = hx + 12 + bw > W - padR ? hx - 12 - bw : hx + 12;
         const by = Math.min(Math.max(hy - bh / 2, padT), H - padB - bh);
         return h('g', { className: 'htx-pnlTip' },
