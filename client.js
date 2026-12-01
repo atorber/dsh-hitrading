@@ -1234,8 +1234,10 @@ window.__ModuleLoader__.load({
       if (!points || points.length < 2) return null;
       const W = 780, H = height;
       const padL = 60, padR = 14, padT = 16, padB = 24;
-      // 交易时段轴范围：9:25(565) — 15:00(900)，横轴按真实分钟定位，缺口（午休）不压缩
-      const T0 = 565, T1 = 900;
+      // 交易时段轴范围：9:25(565) — 15:00(压缩后 810)。横轴把午休压缩掉：
+      // 压缩映射 cm(m)：上午原样；午后(≥780)整体左移 90 分钟（11:30 与 13:00 在同一格），折线连续无空白。
+      const T0 = 565, T1 = 810;
+      const cm = (m) => (m <= 690 ? m : m - 90);
       const vals = points.map((p) => p.totalDayPnl).filter((v) => v != null);
       if (!vals.length) return null;
       let lo = Math.min(...vals), hi = Math.max(...vals);
@@ -1244,7 +1246,7 @@ window.__ModuleLoader__.load({
       if (lo === hi) { lo -= 1; hi += 1; }
       const span = hi - lo;
       lo -= span * 0.12; hi += span * 0.12;
-      const x = (m) => padL + ((m - T0) / (T1 - T0)) * (W - padL - padR);
+      const x = (m) => padL + ((cm(m) - T0) / (T1 - T0)) * (W - padL - padR);
       const y = (v) => padT + (1 - (v - lo) / (hi - lo)) * (H - padT - padB);
       const zero = Math.min(Math.max(y(0), padT), H - padB);
       // 纵轴 4 条网格：lo..hi 等分
@@ -1252,26 +1254,11 @@ window.__ModuleLoader__.load({
       const grid = ticks.map((t, i) => h('g', { key: `g${i}` },
         h('line', { x1: padL, y1: y(t), x2: W - padR, y2: y(t), stroke: 'var(--dsw-alias-border-l3)', strokeWidth: Math.abs(t) < 1e-9 ? 1 : 0.5, strokeDasharray: Math.abs(t) < 1e-9 ? '0' : '3 3' }),
         h('text', { x: padL - 8, y: y(t) + 3.5, textAnchor: 'end', fontSize: 9.5, fill: 'var(--dsw-alias-label-tertiary)', style: { fontVariantNumeric: 'tabular-nums' } }, `${t >= 0 ? '+' : ''}${yi(t, 0)}`)));
-      // 折线分段：相邻采样点间隔 > 5 分钟（跨午休 11:30–13:00）时断开，避免在空白区画出横线
-      const path = points.map((p, i) => {
-        if (!i) return `M${x(p.minutes).toFixed(1)},${y(p.totalDayPnl).toFixed(1)}`;
-        const gap = p.minutes - points[i - 1].minutes;
-        return `${gap > 5 ? 'M' : 'L'}${x(p.minutes).toFixed(1)},${y(p.totalDayPnl).toFixed(1)}`;
-      }).join(' ');
-      // 面积跟随折线分段闭合（每段独立落回 0 轴）
-      const area = (() => {
-        const segs = [];
-        let seg = [];
-        for (let i = 0; i < points.length; i++) {
-          if (i && points[i].minutes - points[i - 1].minutes > 5) { if (seg.length) segs.push(seg); seg = []; }
-          seg.push(points[i]);
-        }
-        if (seg.length) segs.push(seg);
-        return segs.map((s) => `${s.map((p, i) => `${i ? 'L' : 'M'}${x(p.minutes).toFixed(1)},${y(p.totalDayPnl).toFixed(1)}`).join(' ')} L${x(s[s.length - 1].minutes).toFixed(1)},${zero} L${x(s[0].minutes).toFixed(1)},${zero} Z`).join(' ');
-      })();
-      // 时刻轴刻度：9:30 / 10:30 / 11:30 / 13:00 / 14:00 / 15:00
-      // 时刻轴刻度（真实分钟轴，午休为空白区，无合并标签避免数据错位观感）：9:30 / 10:30 / 11:30 | 13:30 / 14:30 / 15:00
-      const xt = [[570, '9:30'], [630, '10:30'], [690, '11:30'], [810, '13:30'], [870, '14:30'], [900, '15:00']];
+      // 午休已压缩，折线/面积全程连续
+      const path = points.map((p, i) => `${i ? 'L' : 'M'}${x(p.minutes).toFixed(1)},${y(p.totalDayPnl).toFixed(1)}`).join(' ');
+      const area = `${path} L${x(points[points.length - 1].minutes).toFixed(1)},${zero} L${x(points[0].minutes).toFixed(1)},${zero} Z`;
+      // 时刻轴刻度（压缩轴，分钟为真实交易分钟，x() 内部做 cm 压缩）：9:30 / 10:30 / 11:30|13:00（同一格）/ 14:00 / 15:00
+      const xt = [[570, '9:30'], [630, '10:30'], [690, '11:30/13:00'], [840, '14:00'], [900, '15:00']];
       const marker = (p, cls, color, label) => {
         if (!p || p.totalDayPnl == null) return null;
         const txt = `${label === '最高' ? '↑' : '↓'}${p.t} ${p.totalDayPnl >= 0 ? '+' : ''}${fmt(p.totalDayPnl)}`;
@@ -1317,8 +1304,7 @@ window.__ModuleLoader__.load({
       })();
       return h('svg', { viewBox: `0 0 ${W} ${H}`, style: { width: '100%', height: 'auto', display: 'block' }, role: 'img', 'aria-label': '当日盈亏分时趋势图' },
         h('g', null, grid),
-        // 0 轴加粗已在 grid 内（t≈0 时 strokeDasharray 0）；午休分界虚线（11:30 收盘，13:00 起数据继续沿真实轴右移）
-        h('line', { x1: x(695), y1: padT, x2: x(695), y2: H - padB, stroke: 'var(--dsw-alias-border-l3)', strokeWidth: 0.8, strokeDasharray: '2 4' }),
+        // 0 轴加粗已在 grid 内（t≈0 时 strokeDasharray 0）；压缩轴下 11:30 与 13:00 重合于同一格，无空白区，无需分隔线
         h('path', { d: area, fill: 'var(--dsw-alias-state-success-primary, #2a9d8f)', opacity: 0.08 }),
         h('path', { d: path, fill: 'none', stroke: '#2f6fed', strokeWidth: 1.8, strokeLinejoin: 'round' }),
         // 最新点空心圆
@@ -3349,7 +3335,7 @@ POST /api
 // 每日盈亏：交易日 15:00 后自动记录当日账户快照（date 唯一，同日手动记录覆盖；
 // source auto=收盘自动，manual=手动；记录的是时点快照，供日后复盘每日盈亏曲线）。
 // 盘中盈亏（portfolio.intraday）：交易日 9:25–15:00 每分钟自动采样一个点（key=日期:hh:mm），
-// 前端趋势图标注当日最高/最低采样点；午休（11:30–13:00）照常采样，横轴按真实分钟定位。`,
+// 前端趋势图标注当日最高/最低采样点；横轴压缩午休（11:30 与 13:00 同格），交易时段每分钟采样。`,
       },
       {
         op: 'alerts.list / create / delete', title: '预警 查 / 建 / 删',
