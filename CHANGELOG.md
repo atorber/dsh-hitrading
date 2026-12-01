@@ -18,6 +18,9 @@ git push origin main --follow-tags
 打上 `v*.*.*` 标签后，`.github/workflows/release.yml` 会校验 tag 与 `package.json` 的版本一致，再打包并发布 GitHub Release。
 
 ## [Unreleased]
+
+## [1.2.0] - 2026-12-01
+
 - 修复自选股 T-n 列盘中错位：新浪日 K 盘中不含今日 bar（最后一根是昨日收盘）时基准多后移一个交易日，T-1 实际算成了近 3 日累计、出现大量失真涨幅；现按行情时间戳与 K 线末根日期自动判定基准位置，口径恒为 T-n = (最新价 − T-(n+1) 日收盘) / T-(n+1) 日收盘（近 n+1 个交易日，T-1 即近 2 日累计），盘中与收盘后一致。
 - 当日盈亏趋势图新增「水位」指标：当前盈亏在当日高低区间中的相对位置（0~100%，0=贴日内最低、100=创新高）；头部徽章含迷你进度条（红≥60/绿≤30）、峰值回撤金额、沪深300 同口径水位对照与「强于/弱于大盘」差值；早段（10:00 前）或样本不足时徽章置灰降权；悬停气泡显示每个采样点当时的水位；指数分时东财 trends2 多节点 + 腾讯分钟线回退。
 - 盘中盈亏采样跳过午休（11:30–13:00 不再产生重复死值点）；趋势图横轴压缩午休（11:30 与 13:00 同格，折线连续无空白区、无跨午休假横线），刻度 9:30/10:30/11:30|13:00/14:00/15:00。
@@ -33,7 +36,6 @@ git push origin main --follow-tags
 - **模拟仓调整成本价**：持仓行新增「改成本」按钮与 `portfolio.setCost` op（`hitrading_portfolio` 工具新增 `setCost` action），调整后累计盈亏按（现价 − 新成本价）× 股数自动重算；现金与成交流水不受影响。
 - **盘前竞价 Tab + `hitrading_auction` 工具**：展示 9:15–9:25 集合竞价阶段的全市场异动与重要信息——竞价异动分区（抢筹 ≥3% / 砸盘 ≤-3% / 竞价涨停 / 竞价跌停 / 我的自选）、四大指数竞价开盘涨跌、11 档涨跌家数分布、竞价量/竞价额/委比/委差、自选股竞价提示、较上一交易日对比；左侧最近 10 个交易日导航。
 - 三态数据引擎：竞价时段实时轮询（腾讯批量行情，45s 缓存 + 并发限流熔断）；每日 09:25 由内置定时器自动采集定格快照落 SQLite（`auction` 表），收盘后可复盘竞价量与委比；无快照的历史交易日用全市场开盘价重建竞价涨跌（竞价量/委比标注「无法回溯」）。
-
 
 ### 变更
 
@@ -85,7 +87,8 @@ git push origin main --follow-tags
 
 首个公开版本：11 个 Agent 工具 + 11-Tab 控制台 + 独立本地 HTTP 服务（默认 8099），SQLite 持久化自选/持仓/预警，纯分析不下单。
 
-[Unreleased]: https://github.com/atorber/dsh-hitrading/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/atorber/dsh-hitrading/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/atorber/dsh-hitrading/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/atorber/dsh-hitrading/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/atorber/dsh-hitrading/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/atorber/dsh-hitrading/releases/tag/v1.0.0
