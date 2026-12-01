@@ -2095,6 +2095,9 @@ window.__ModuleLoader__.load({
       ];
       const items = data.value?.items || [];
       const tp = data.value?.totalPnl;
+      const netPnl = data.value?.netPnl;
+      const realizedPnl = data.value?.realizedPnl;
+      const floatAdj = data.value?.floatAdj;
       const tdp = data.value?.totalDayPnl;
       const cashV = data.value?.cash;
       const assets = data.value?.totalAssets;
@@ -2151,7 +2154,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel' }, '总资产'), h('p', { className: 'htx-metricValue' }, fmt(assets))),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '模拟盘买入不校验现金，可为负数（负债状态）' }, '可用现金'), h('p', { className: 'htx-metricValue ' + (cashV < 0 ? 'htx-down' : '') }, cashV == null ? '-' : `${cashV < 0 ? '−' : ''}${fmt(Math.abs(cashV))}`)),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '昨日持仓按（现价−昨收），今日买入按（现价−买入价），今日卖出按（卖价−昨收）分段计算' }, '当日盈亏', h('span', { style: { fontWeight: 400, opacity: .65, marginLeft: 4 } }, '（含今日成交）')), h('p', { className: 'htx-metricValue ' + (tdp >= 0 ? 'htx-up' : 'htx-down') }, tdp == null ? '-' : `${tdp >= 0 ? '+' : ''}${fmt(tdp)}`)),
-          h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel' }, '总盈亏', h('span', { style: { fontWeight: 400, opacity: .65, marginLeft: 4 } }, '（持仓累计）')), h('p', { className: 'htx-metricValue ' + (tp >= 0 ? 'htx-up' : 'htx-down') }, fmt(tp))),
+          h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: `累计净盈亏 = 总资产 − 初始资金（含清仓兑现与持仓浮盈，恒等口径）\n持仓浮盈(摊薄口径) ${tp == null ? '-' : `${tp >= 0 ? '+' : ''}${fmt(tp)}`} · 已兑现 ${realizedPnl == null ? '-' : `${realizedPnl >= 0 ? '+' : ''}${fmt(realizedPnl)}`}` }, '累计盈亏', h('span', { style: { fontWeight: 400, opacity: .65, marginLeft: 4 } }, '（净·恒等）')), h('p', { className: 'htx-metricValue ' + (netPnl != null && netPnl >= 0 ? 'htx-up' : netPnl != null ? 'htx-down' : '') }, netPnl == null ? '-' : `${netPnl >= 0 ? '+' : ''}${fmt(netPnl)}`), netPnl != null && h('p', { className: 'htx-metricLabel', style: { marginTop: 2, fontWeight: 400 } }, `浮盈 ${floatAdj == null ? '-' : `${floatAdj >= 0 ? '+' : ''}${fmt(floatAdj)}`} · 已兑现 ${realizedPnl == null ? '-' : `${realizedPnl >= 0 ? '+' : ''}${fmt(realizedPnl)}`}`)),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel' }, '持仓数'), h('p', { className: 'htx-metricValue' }, String(items.length)))) : null,
         // 数据优先：已有数据就一直显示表格，静默刷新只换数据
         data.value == null

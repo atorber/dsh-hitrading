@@ -318,7 +318,7 @@ function renderIntraday(v) {
 
 function renderPortfolio(v) {
   const head = v.cash != null
-    ? `模拟仓 · 可用现金 ${v.cash}，总资产 ${v.totalAssets ?? '-'}（现金+持仓市值 ${v.totalValue}），初始资金 ${v.initialCash ?? '-'}。\n`
+    ? `模拟仓 · 可用现金 ${v.cash}，总资产 ${v.totalAssets ?? '-'}（现金+持仓市值 ${v.totalValue}），初始资金 ${v.initialCash ?? '-'}，累计净盈亏 ${v.netPnl ?? '-'}（已兑现 ${v.realizedPnl ?? '-'} + 持仓贡献 ${v.floatAdj ?? '-'}；持仓浮盈按摊薄成本口径为 ${v.totalPnl ?? '-'}）。\n`
     : '';
   const notes = [];
   if (v.items?.some((r) => r.dayBought || r.daySold)) {
