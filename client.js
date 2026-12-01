@@ -2017,6 +2017,7 @@ window.__ModuleLoader__.load({
       const [showDaily, setShowDaily] = useState(false);
       const [intent, setIntent] = useState(null); // { side:'buy'|'sell'|'cost', symbol, name } 行内按钮预填的意图
       const [costVal, setCostVal] = useState('');
+      const [sentVal, setSentVal] = useState('');
       const trades = useData(() => (showTrades ? api('portfolio.trades') : Promise.resolve(null)), [showTrades]);
       const daily = useData(() => (showDaily ? api('portfolio.daypnl') : Promise.resolve(null)), [showDaily]);
       const data = useData(() => api('portfolio.list'), [], { refreshMs: 15000 });
@@ -2067,6 +2068,23 @@ window.__ModuleLoader__.load({
           const r = await api('portfolio.daypnlRecord', {});
           daily.reload();
           notifyOk(`每日盈亏已记录：${r.date} 当日盈亏 ${r.totalDayPnl >= 0 ? '+' : ''}${fmt(r.totalDayPnl)}${r.overwritten ? '（已覆盖原记录）' : ''}`);
+        } catch (e) { notifyError(e.message); } finally { setBusy(null); }
+      };
+      const runSentence = async () => {
+        const text = sentVal.trim();
+        if (!text) { notifyError('请输入一句话指令，如：买入胜宏科技500股价格145.11'); return; }
+        setBusy('sentence');
+        try {
+          const r = await api('portfolio.sentence', { text });
+          setSentVal('');
+          data.reload(); if (showTrades) trades.reload();
+          if (r.needConfirm) {
+            notifyWarn(`${r.note} 候选：${r.candidates.slice(0, 4).map((c) => `${c.code} ${c.name}`).join('、')}`);
+            return;
+          }
+          const si = r.sentence?.interpreted || {};
+          const sideCn = si.side === 'buy' ? '买入' : '卖出';
+          notifyOk(`${sideCn}成交：${r.name || si.symbol} ${r.price}×${r.shares}，可用现金 ${fmt(r.cash)}${r.negativeCash ? '（现金已转负，模拟盘不限制）' : ''}`);
         } catch (e) { notifyError(e.message); } finally { setBusy(null); }
       };
       const columns = [
@@ -2126,6 +2144,14 @@ window.__ModuleLoader__.load({
           h(Field, { label: '成交价' }, h('input', { className: 'htx-input', style: { width: 100 }, placeholder: '现价', title: '留空按实时现价成交，可输入指定价格（限价模拟）', value: form.price, onChange: set('price') })),
           tradeBtn('buy', '买入'),
           tradeBtn('sell', '卖出'),
+          h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, marginLeft: 6 } },
+            h('input', {
+              className: 'htx-input', style: { width: 300 }, placeholder: '一句话下单：买入胜宏科技500股价格145.11',
+              title: '支持：买入/卖出/清仓 + 名称或6位代码 + 股数（500股 / 0.5手）+ 价格（价格145.11 / @145.11 / 145.11元）；清仓自动卖出全部持仓，价格留空按现价成交',
+              value: sentVal, onChange: (e) => setSentVal(e.target.value),
+              onKeyDown: (e) => { if (e.key === 'Enter' && busy == null) runSentence(); },
+            }),
+            h('button', { className: 'htx-btn htx-btnSm htx-btnAccent', disabled: busy != null, onClick: runSentence, title: '解析一句话并执行模拟仓买卖' }, busy === 'sentence' ? '解析中…' : '执行')),
           intent ? h('span', { className: 'htx-intent' },
             `${intent.side === 'buy' ? '加仓' : intent.side === 'sell' ? '减仓' : '调成本'}：${intent.name || intent.symbol}`,
             intent.side === 'cost' ? h('input', {
