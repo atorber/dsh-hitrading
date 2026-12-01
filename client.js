@@ -2155,11 +2155,20 @@ window.__ModuleLoader__.load({
           return h('div', { style: { marginTop: 12 } },
             h('div', { className: 'htx-row', style: { marginBottom: 6 } },
               h('p', { className: 'htx-metricLabel', style: { marginBottom: 0 } }, `当日盈亏趋势（${iv.date}${inSession ? ' · 盘中实时' : ' · 已收盘'}）`),
-              iv.water != null && h('span', { className: 'htx-meta', title: '水位 =（当前盈亏 − 日内最低）÷（日内最高 − 日内最低），0~100% 表示当前盈亏在一天中的相对位置', style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
-                '水位',
-                h('span', { style: { position: 'relative', width: 72, height: 8, borderRadius: 4, background: 'var(--dsw-alias-bg-inset, rgba(127,127,127,.15))', overflow: 'hidden', display: 'inline-block' } },
-                  h('span', { style: { position: 'absolute', left: 0, top: 0, bottom: 0, width: `${Math.min(100, Math.max(0, iv.water))}%`, background: iv.water >= 60 ? '#e63946' : iv.water <= 30 ? '#2a9d8f' : '#2f6fed', opacity: 0.8, borderRadius: 4, transition: 'width .3s' } })),
-                h('span', { style: { fontVariantNumeric: 'tabular-nums', color: iv.water >= 60 ? '#e63946' : iv.water <= 30 ? '#2a9d8f' : undefined, fontWeight: 600 } }, `${iv.water}%`)),
+              iv.water != null && (() => {
+                const dim = iv.waterReliable === false; // 早段/样本少/无波动 → 徽章置灰降权
+                const wc = dim ? 'var(--dsw-alias-label-tertiary)' : iv.water >= 60 ? '#e63946' : iv.water <= 30 ? '#2a9d8f' : '#2f6fed';
+                const rel = iv.indexWater != null && iv.water != null ? iv.water - iv.indexWater : null; // 相对沪深300 的强弱（正=跑赢）
+                return h('span', { className: 'htx-meta', title: '水位 =（当前盈亏 − 日内最低）÷（日内最高 − 日内最低），0~100% 表示当前盈亏在一天中的相对位置。沪深300 为同口径指数水位，差值为正表示账户强于大盘。', style: { display: 'inline-flex', alignItems: 'center', gap: 6, opacity: dim ? 0.45 : 1 } },
+                  '水位',
+                  h('span', { style: { position: 'relative', width: 72, height: 8, borderRadius: 4, background: 'var(--dsw-alias-bg-inset, rgba(127,127,127,.15))', overflow: 'hidden', display: 'inline-block' } },
+                    h('span', { style: { position: 'absolute', left: 0, top: 0, bottom: 0, width: `${Math.min(100, Math.max(0, iv.water))}%`, background: wc, opacity: dim ? 0.5 : 0.8, borderRadius: 4, transition: 'width .3s' } })),
+                  h('span', { style: { fontVariantNumeric: 'tabular-nums', color: dim ? undefined : wc, fontWeight: 600 } }, `${iv.water}%`),
+                  iv.waterReliable === false && h('span', { style: { color: 'var(--dsw-alias-label-tertiary)' } }, '（早段参考性有限）'),
+                  iv.drawdown > 0 && h('span', { style: { fontVariantNumeric: 'tabular-nums' }, title: '距日内最高点的回撤金额' }, ` · 回撤 ${fmt(Math.round(iv.drawdown))}`),
+                  iv.indexWater != null && h('span', { style: { fontVariantNumeric: 'tabular-nums' }, title: '沪深300 同口径水位（截至同一时刻）' }, ` · 沪深300 ${iv.indexWater}%`),
+                  rel != null && h('span', { style: { fontVariantNumeric: 'tabular-nums', fontWeight: 600, color: rel >= 0 ? '#e63946' : '#2a9d8f' }, title: '账户水位 − 指数水位：正 = 账户强于大盘，负 = 弱于大盘（分离市场因素）' }, ` · ${rel >= 0 ? '强于大盘 +' : '弱于大盘 '}${rel}`));
+              })(),
               h('span', { className: 'htx-meta' }, `${pts.length} 个采样点 · 9:25 起每分钟自动落盘 · 悬停查看分钟数值${intraday.refreshing ? ' · 刷新中…' : ''}`)),
             h(PnlChart, { points: pts, max: iv.max, min: iv.min }),
             h('p', { className: 'htx-meta', style: { marginTop: 4 } },
