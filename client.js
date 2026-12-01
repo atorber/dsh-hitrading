@@ -2037,7 +2037,7 @@ window.__ModuleLoader__.load({
           setIntent(null);
           data.reload();
           if (showTrades) trades.reload();
-          notifyOk(`${side === 'buy' ? '买入' : '卖出'}成交：${r.name || code} ${r.price}×${shares}，可用现金 ${fmt(r.cash)}`);
+          notifyOk(`${side === 'buy' ? '买入' : '卖出'}成交：${r.name || code} ${r.price}×${shares}，可用现金 ${fmt(r.cash)}${r.negativeCash ? '（现金已转负，模拟盘不限制）' : ''}`);
         } catch (e) { notifyError(e.message); } finally { setBusy(null); }
       };
       const resetSim = async () => {
@@ -2149,7 +2149,7 @@ window.__ModuleLoader__.load({
           h('span', { className: 'htx-meta' }, '模拟盘仅本地记账：买卖按实时现价成交（可指定价格），不接券商、不构成投资建议')),
         items.length ? h('div', { className: 'htx-metrics' },
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel' }, '总资产'), h('p', { className: 'htx-metricValue' }, fmt(assets))),
-          h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel' }, '可用现金'), h('p', { className: 'htx-metricValue' }, fmt(cashV))),
+          h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '模拟盘买入不校验现金，可为负数（负债状态）' }, '可用现金'), h('p', { className: 'htx-metricValue ' + (cashV < 0 ? 'htx-down' : '') }, cashV == null ? '-' : `${cashV < 0 ? '−' : ''}${fmt(Math.abs(cashV))}`)),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '昨日持仓按（现价−昨收），今日买入按（现价−买入价），今日卖出按（卖价−昨收）分段计算' }, '当日盈亏', h('span', { style: { fontWeight: 400, opacity: .65, marginLeft: 4 } }, '（含今日成交）')), h('p', { className: 'htx-metricValue ' + (tdp >= 0 ? 'htx-up' : 'htx-down') }, tdp == null ? '-' : `${tdp >= 0 ? '+' : ''}${fmt(tdp)}`)),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel' }, '总盈亏', h('span', { style: { fontWeight: 400, opacity: .65, marginLeft: 4 } }, '（持仓累计）')), h('p', { className: 'htx-metricValue ' + (tp >= 0 ? 'htx-up' : 'htx-down') }, fmt(tp))),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel' }, '持仓数'), h('p', { className: 'htx-metricValue' }, String(items.length)))) : null,
