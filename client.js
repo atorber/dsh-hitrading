@@ -1252,8 +1252,23 @@ window.__ModuleLoader__.load({
       const grid = ticks.map((t, i) => h('g', { key: `g${i}` },
         h('line', { x1: padL, y1: y(t), x2: W - padR, y2: y(t), stroke: 'var(--dsw-alias-border-l3)', strokeWidth: Math.abs(t) < 1e-9 ? 1 : 0.5, strokeDasharray: Math.abs(t) < 1e-9 ? '0' : '3 3' }),
         h('text', { x: padL - 8, y: y(t) + 3.5, textAnchor: 'end', fontSize: 9.5, fill: 'var(--dsw-alias-label-tertiary)', style: { fontVariantNumeric: 'tabular-nums' } }, `${t >= 0 ? '+' : ''}${yi(t, 0)}`)));
-      const path = points.map((p, i) => `${i ? 'L' : 'M'}${x(p.minutes).toFixed(1)},${y(p.totalDayPnl).toFixed(1)}`).join(' ');
-      const area = `${path} L${x(points[points.length - 1].minutes).toFixed(1)},${zero} L${x(points[0].minutes).toFixed(1)},${zero} Z`;
+      // 折线分段：相邻采样点间隔 > 5 分钟（跨午休 11:30–13:00）时断开，避免在空白区画出横线
+      const path = points.map((p, i) => {
+        if (!i) return `M${x(p.minutes).toFixed(1)},${y(p.totalDayPnl).toFixed(1)}`;
+        const gap = p.minutes - points[i - 1].minutes;
+        return `${gap > 5 ? 'M' : 'L'}${x(p.minutes).toFixed(1)},${y(p.totalDayPnl).toFixed(1)}`;
+      }).join(' ');
+      // 面积跟随折线分段闭合（每段独立落回 0 轴）
+      const area = (() => {
+        const segs = [];
+        let seg = [];
+        for (let i = 0; i < points.length; i++) {
+          if (i && points[i].minutes - points[i - 1].minutes > 5) { if (seg.length) segs.push(seg); seg = []; }
+          seg.push(points[i]);
+        }
+        if (seg.length) segs.push(seg);
+        return segs.map((s) => `${s.map((p, i) => `${i ? 'L' : 'M'}${x(p.minutes).toFixed(1)},${y(p.totalDayPnl).toFixed(1)}`).join(' ')} L${x(s[s.length - 1].minutes).toFixed(1)},${zero} L${x(s[0].minutes).toFixed(1)},${zero} Z`).join(' ');
+      })();
       // 时刻轴刻度：9:30 / 10:30 / 11:30 / 13:00 / 14:00 / 15:00
       // 时刻轴刻度（真实分钟轴，午休为空白区，无合并标签避免数据错位观感）：9:30 / 10:30 / 11:30 | 13:30 / 14:30 / 15:00
       const xt = [[570, '9:30'], [630, '10:30'], [690, '11:30'], [810, '13:30'], [870, '14:30'], [900, '15:00']];
