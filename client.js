@@ -1255,7 +1255,8 @@ window.__ModuleLoader__.load({
       const path = points.map((p, i) => `${i ? 'L' : 'M'}${x(p.minutes).toFixed(1)},${y(p.totalDayPnl).toFixed(1)}`).join(' ');
       const area = `${path} L${x(points[points.length - 1].minutes).toFixed(1)},${zero} L${x(points[0].minutes).toFixed(1)},${zero} Z`;
       // 时刻轴刻度：9:30 / 10:30 / 11:30 / 13:00 / 14:00 / 15:00
-      const xt = [[570, '9:30'], [630, '10:30'], [690, '11:30/13:00'], [750, '14:00'], [900, '15:00']];
+      // 时刻轴刻度（真实分钟轴，午休为空白区，无合并标签避免数据错位观感）：9:30 / 10:30 / 11:30 | 13:30 / 14:30 / 15:00
+      const xt = [[570, '9:30'], [630, '10:30'], [690, '11:30'], [810, '13:30'], [870, '14:30'], [900, '15:00']];
       const marker = (p, cls, color, label) => {
         if (!p || p.totalDayPnl == null) return null;
         const txt = `${label === '最高' ? '↑' : '↓'}${p.t} ${p.totalDayPnl >= 0 ? '+' : ''}${fmt(p.totalDayPnl)}`;
@@ -1301,7 +1302,7 @@ window.__ModuleLoader__.load({
       })();
       return h('svg', { viewBox: `0 0 ${W} ${H}`, style: { width: '100%', height: 'auto', display: 'block' }, role: 'img', 'aria-label': '当日盈亏分时趋势图' },
         h('g', null, grid),
-        // 0 轴加粗已在 grid 内（t≈0 时 strokeDasharray 0）；午休分隔线 11:30-13:00
+        // 0 轴加粗已在 grid 内（t≈0 时 strokeDasharray 0）；午休分界虚线（11:30 收盘，13:00 起数据继续沿真实轴右移）
         h('line', { x1: x(695), y1: padT, x2: x(695), y2: H - padB, stroke: 'var(--dsw-alias-border-l3)', strokeWidth: 0.8, strokeDasharray: '2 4' }),
         h('path', { d: area, fill: 'var(--dsw-alias-state-success-primary, #2a9d8f)', opacity: 0.08 }),
         h('path', { d: path, fill: 'none', stroke: '#2f6fed', strokeWidth: 1.8, strokeLinejoin: 'round' }),
