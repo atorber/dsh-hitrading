@@ -257,7 +257,7 @@ curl -s -X POST http://127.0.0.1:8099/api -H "Content-Type: application/json" \
   -d '{"op":"watchlist.remove","args":{"symbols":["600519"]}}'
 ```
 
-`list` 返回 `items[]`：`symbol name price pctChange tier tags addedAt pctN`，另含 `counts`（各关注度数量）与 `tagCloud`（各标签数量）。`pctN` 为 `{1,2,3,4,5,10,15,20,30}` 各周期的累计涨跌幅：T-n = 最新价较 T-n 日收盘（近 n 个交易日，T-1 即今日涨跌幅、T-2 为近两日累计）。旧数据无 `tier`/`tags` 时视为 `basic`/空。
+`list` 返回 `items[]`：`symbol name price pctChange tier tags addedAt pctN`，另含 `counts`（各关注度数量）与 `tagCloud`（各标签数量）。`pctN` 为 `{1,2,3,4,5,10,15,20,30}` 各周期的累计涨跌幅：T-n = (最新价 − T-(n+1) 日收盘) / T-(n+1) 日收盘（近 n+1 个交易日，T-1 即近 2 日累计、T-2 为近 3 日累计）。旧数据无 `tier`/`tags` 时视为 `basic`/空。
 
 ### 模拟仓（买卖 / 调成本价 / 持仓 / 流水）
 
