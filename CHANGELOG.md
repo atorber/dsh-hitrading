@@ -19,6 +19,8 @@ git push origin main --follow-tags
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-01
+
 - 数据同步（S3）：新增 `lib/s3.js`（AWS SigV4 签名，零依赖，兼容 AWS S3/阿里云 OSS/腾讯云 COS/浪潮云 OSS/MinIO/R2 等虚拟主机与 path-style 两种寻址）与 `lib/sync.js`（备份/恢复/撤销）；8 个 ops（`sync.config.get/set`、`sync.test`、`sync.push`、`sync.pull`、`sync.rollback`）、Agent 工具 `hitrading_sync`、控制台「数据同步」Tab。上传两份对象：`<prefix>/hitrading-data.json`（覆盖式 latest）+ `<prefix>/history/hitrading-YYYYMMDD-HHmm.json`（按次版本）。恢复默认 dryRun 预览逐表差异，`apply:true` 写入（合并式：云端覆盖同名 key，本地独有条目保留），写入前自动快照本地、可 `sync.rollback` 撤销。同步范围：自选/模拟仓（持仓/现金/流水/每日/盘中）/预警/微博提取标记；SecretKey 仅存本机不随备份上云。已在真实 S3 兼容服务端到端验证（push→GET 回读一致→新库 pull 恢复）。
 - 模拟仓一句话下单：工具新增 `sentence` 动作、控制台买入/卖出按钮旁新增一句话输入框（回车即执行），支持「买入胜宏科技500股价格145.11」「卖出胜宏科技500股 @145.11」「买入万科A 0.5手」「清仓胜宏科技」等指令；解析支持名称/代码（名称先查持仓与自选，再腾讯 smartbox 模糊搜索，非精确命中返回候选确认）、股数（股/手）、价格（价格/@/元，留空按现价）；清仓自动按全部持仓卖出。
 
@@ -90,7 +92,8 @@ git push origin main --follow-tags
 
 首个公开版本：11 个 Agent 工具 + 11-Tab 控制台 + 独立本地 HTTP 服务（默认 8099），SQLite 持久化自选/持仓/预警，纯分析不下单。
 
-[Unreleased]: https://github.com/atorber/dsh-hitrading/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/atorber/dsh-hitrading/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/atorber/dsh-hitrading/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/atorber/dsh-hitrading/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/atorber/dsh-hitrading/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/atorber/dsh-hitrading/compare/v1.0.0...v1.1.0
