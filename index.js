@@ -302,8 +302,8 @@ function renderIntraday(v) {
   const sign = (n) => (n == null ? '-' : `${n >= 0 ? '+' : ''}${n}`);
   const items = v.items || [];
   const head = items.length
-    ? `模拟仓盘中盈亏采样（${v.date}，共 ${items.length} 个点，9:25–15:00 每分钟一个）\n`
-    : `模拟仓盘中盈亏采样：${v.date} 暂无采样点。交易日 9:25–15:00 每分钟自动落盘（盘中打开模拟仓页即可看到趋势图）。`;
+    ? `模拟仓盘中盈亏采样（${v.date}，共 ${items.length} 个点，交易时段 9:25–11:30、13:00–15:00 每分钟一个）\n`
+    : `模拟仓盘中盈亏采样：${v.date} 暂无采样点。交易日交易时段（9:25–11:30、13:00–15:00）每分钟自动落盘（盘中打开模拟仓页即可看到趋势图）。`;
   if (!items.length) return head;
   const last = v.last || items[items.length - 1];
   const lines = items.slice(-12).map((p) => `${p.t} ${sign(p.totalDayPnl)}（总资产 ${p.totalAssets ?? '-'}）`);
@@ -840,7 +840,7 @@ export function apply(ctx) {
   // 11) 模拟仓
   ctx.tools.register(defineTool({
     name: 'hitrading_portfolio',
-    description: '模拟仓交易与持仓（纯本地记账，不接券商、不下真实订单）：买入/卖出按实时现价成交（可指定价格），成本价按成交订单摊薄重算（每笔成交后 成本=（累计买入−累计卖出）/当前股数，支持手动调整），带现金账户（初始 171 万）与成交流水；查看实时市值、累计盈亏、按成交订单分段计算的当日盈亏；盘中 9:25–15:00 每分钟自动采样当日盈亏（intraday，趋势图标注最高/最低）；每日盈亏记录（交易日 15:00 后自动记录当日账户盈亏，可手动记录/覆盖）。',
+    description: '模拟仓交易与持仓（纯本地记账，不接券商、不下真实订单）：买入/卖出按实时现价成交（可指定价格），成本价按成交订单摊薄重算（每笔成交后 成本=（累计买入−累计卖出）/当前股数，支持手动调整），带现金账户（初始 171 万）与成交流水；查看实时市值、累计盈亏、按成交订单分段计算的当日盈亏；盘中交易时段（9:25–11:30、13:00–15:00）每分钟自动采样当日盈亏（intraday，趋势图标注最高/最低）；每日盈亏记录（交易日 15:00 后自动记录当日账户盈亏，可手动记录/覆盖）。',
     parameters: {
       action: { type: 'string', required: true, enum: ['buy', 'sell', 'setCost', 'list', 'trades', 'daypnl', 'daypnlRecord', 'intraday', 'reset'], description: 'buy 买入 / sell 卖出 / setCost 调整持仓成本价 / list 查看持仓 / trades 成交流水 / daypnl 查看每日盈亏记录 / daypnlRecord 记录（覆盖）当日盈亏 / intraday 查看盘中每分钟盈亏采样（9:25–15:00）/ reset 重置模拟仓' },
       symbol: { type: 'string', description: '6 位 A股代码（buy/sell/setCost 必填）' },
@@ -986,6 +986,7 @@ export function apply(ctx) {
   });
 
   // 模拟仓盘中盈亏采样：交易日 9:25–15:00 每 60s 检查一次，按分钟幂等落盘（每分钟一个点）。
+  // 午休（11:30–13:00，分钟 690–779）不采样，避免无意义的重复点。
   ctx.effect(() => {
     const bjNow = () => new Date(Date.now() + (8 * 60 + new Date().getTimezoneOffset()) * 60_000);
     const dispose = ctx.timer.interval(() => {
@@ -993,6 +994,7 @@ export function apply(ctx) {
       if (d.getDay() === 0 || d.getDay() === 6) return;
       const m = d.getHours() * 60 + d.getMinutes();
       if (m < 9 * 60 + 25 || m >= 15 * 60) return;
+      if (m >= 11 * 60 + 30 && m < 13 * 60) return; // 午休不采样
       void captureIntradayPnl(tables).then((r) => {
         if (r.ok) ctx.logger.info(`[HiTrading] 模拟仓盘中盈亏采样：${r.point.date} ${r.point.t} 当日盈亏 ${r.point.totalDayPnl}`);
       }).catch((e) => ctx.logger.warn(`[HiTrading] 模拟仓盘中采样失败：${errMsg(e)}`));
