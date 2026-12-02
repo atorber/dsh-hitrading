@@ -19,6 +19,14 @@ git push origin main --follow-tags
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-02
+
+- 模拟仓新增 `portfolio.sync` 智能对齐实盘：给定券商截图持仓快照 `holdings=[{symbol,shares,costPrice,realizedPnl?}]`，按摊薄成本口径反算每只需补的买卖股数与成交价（加仓 `P=(S1·C1−S0·C0)/ΔS`、减仓 `P=(S0·C0−S1·C1)/ΔS`、清仓给 `realizedPnl` 时 `P=C1+realizedPnl/S0`），先卖后买走 `buy`/`sell` 补齐流水与现金；清仓后同步修正墓碑行成本与买入流水，保证累计盈亏口径一致。`dryRun:true` 只返回反算计划不落盘，确认后执行。股数相同但成本差 ≥0.01 报错要求改用 `setCost`。配套新增可调用技能 `sync-portfolio`（`.dsh/skills/sync-portfolio/SKILL.md`）：用户附持仓截图并说「同步持仓」即按「提取→dryRun→确认→执行→报告」流程对齐。模拟仓 Agent 工具 `hitrading_portfolio` 的 `action=sync` 与 `holdings`/`dryRun` 参数、插件 `skills/hitrading/SKILL.md` 文档同步更新。
+- 修复模拟仓当日盈亏在**清仓后算错**：原先 `totalDayPnl` 按逐持仓求和（昨收基准分段），今日清仓/日内往返的持仓从持仓表消失后，其已实现盈亏（卖出价−昨收）的贡献跟着消失——如 2026-12-02 14:20 清仓澜起科技，当日盈亏瞬间从 ~12950 掉到 ~11390（趋势图出现向下断崖），且收盘自动记录会把当日盈亏少记 ~2400。现改为**账户口径**：`totalDayPnl = 当前总资产 − 上一交易日收盘总资产`（`daily` 表快照）；成交只是现金↔市值划转、不改变总资产，清仓天然连续。逐持仓 `dayPnl`（昨收基准分段）保留用于逐股展示，新增 `dayPnlSettled` = 账户口径 − 逐持仓求和（今日已了结持仓的盈亏，前端当日盈亏卡片与 Agent 文本均会标注）；上一交易日无收盘快照、交易日历不可用或行情缺价时退回逐持仓求和。已删除清仓后按旧口径写入的失真采样点（2026-12-02 14:21–14:29 共 8 个，删除前备份 `hitrading.db.pre-daypnl-fix-20261202.bak`）。
+- 模拟仓**当日清仓的持仓保留在列表中**：全部卖出后不再直接删除持仓记录，而是保留「墓碑行」（`shares=0` + `closedAt`），列表继续显示该股并**保留当日盈亏与总盈亏**（总盈亏 = 该持仓周期累计已实现盈亏 = 累计卖出金额 − 累计买入金额，由成交流水按摊薄口径重放），**持股数显示 0、市值置空**，成本价保留，下一交易日起不再显示（按交易日历最新交易日判断，周末/节假日仍可见最近一次清仓）；当日再买入同一标的自动复活为全新持仓（成本按买价重新起算）。持仓数统计与盘中采样/每日记录的 `positions` 字段均按 `shares>0` 计数，不含墓碑行；`totalPnl` 计入墓碑行的周期已实现盈亏，纯流水驱动账户（未手动加仓/改成本）且价格齐全时与净盈亏（总资产−初始资金）相等。
+- 微博监控分页：控制台「微博」Tab 原先固定只取前 50 条且无分页，现默认每页 100 条并新增分页栏（首页/上一页/下一页、页码与总数提示、每页 50/100/200 切换），切换博主筛选自动回到第 1 页，翻页保留旧数据平滑过渡、越界页自动拉回有效范围；服务端 `getWeibos` 的 `pageSize` 钳制上限由 50 放宽到 200（crawler 服务实测支持），Agent 工具与 HTTP op 文档同步更新（`pageSize 1~200`，默认仍为 30）。
+- 修复模拟仓盘中盈亏趋势图出现大量「盈亏 0」假点：行情取数失败（腾讯行情接口偶发超时/限流，`portfolio.list` 内 `.catch` 兜底为空行情）时，各持仓 `dayPnl` 全为 null、`totalDayPnl` 保持初始值 0，采样器把「取数失败」当「当日盈亏 0」落盘（特征：`totalValue=0`、`totalAssets=现金`）。`portfolio.list` 现返回 `quotesOk` 标记行情可用性：盘中采样在失败分钟直接跳过（不落盘，趋势图跨过缺口）；收盘自动记录失败时抛错，由下一分钟定时器重试。另发现并防住第二种假 0 来源「账本读空」：进程重启后的首个采样曾在存储就绪前读到空库（持仓=0、现金=初始资金、总盈亏=0），采样与收盘记录对「持仓空 + 现金=初始 + 无盈亏」直接跳过/抛错重试。已清理存量假 0 采样点 29 个（2026-12-01×7、2026-12-02×22：行情失败 19 + 账本读空 09:27/09:47/10:18；删除前备份 `hitrading.db.pre-intraday-clean-20261202.bak`、`hitrading.db.pre-intraday-clean2-20261202.bak`）。
+
 ## [1.3.1] - 2026-12-02
 
 - 修复 S3 桶错位：浪潮云 OSS 等网关会把 path-style（`/<bucket>/<key>`）的桶段映射回 host 子域对应的旧桶，导致「上传成功但目标桶为空」；`parseConfig` 现在检测到 host 第一段既不等于 bucket、也不是 s3/cos/oss 平台网关段时，自动改写为真虚拟主机 `<bucket>.<其余 host>`，数据正确写入配置的桶。已用浪潮云 OSS 实测（push→读回一致→控制台可见）。
@@ -97,7 +105,8 @@ git push origin main --follow-tags
 
 首个公开版本：11 个 Agent 工具 + 11-Tab 控制台 + 独立本地 HTTP 服务（默认 8099），SQLite 持久化自选/持仓/预警，纯分析不下单。
 
-[Unreleased]: https://github.com/atorber/dsh-hitrading/compare/v1.3.1...HEAD
+[Unreleased]: https://github.com/atorber/dsh-hitrading/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/atorber/dsh-hitrading/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/atorber/dsh-hitrading/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/atorber/dsh-hitrading/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/atorber/dsh-hitrading/compare/v1.1.1...v1.2.0

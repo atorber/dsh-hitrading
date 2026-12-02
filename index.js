@@ -318,15 +318,15 @@ function renderIntraday(v) {
 
 function renderPortfolio(v) {
   const head = v.cash != null
-    ? `模拟仓 · 可用现金 ${v.cash}，总资产 ${v.totalAssets ?? '-'}（现金+持仓市值 ${v.totalValue}），初始资金 ${v.initialCash ?? '-'}，累计净盈亏 ${v.netPnl ?? '-'}（已兑现 ${v.realizedPnl ?? '-'} + 持仓贡献 ${v.floatAdj ?? '-'}；持仓浮盈按摊薄成本口径为 ${v.totalPnl ?? '-'}）。\n`
+    ? `模拟仓 · 可用现金 ${v.cash}，总资产 ${v.totalAssets ?? '-'}（现金+持仓市值 ${v.totalValue}），初始资金 ${v.initialCash ?? '-'}，当日盈亏 ${v.totalDayPnl ?? '-'}${v.dayPnlSettled != null && v.dayPnlSettled !== 0 ? `（含已了结持仓 ${v.dayPnlSettled >= 0 ? '+' : ''}${v.dayPnlSettled}）` : ''}，累计净盈亏 ${v.netPnl ?? '-'}（已兑现 ${v.realizedPnl ?? '-'} + 持仓贡献 ${v.floatAdj ?? '-'}；持仓浮盈按摊薄成本口径为 ${v.totalPnl ?? '-'}）。\n`
     : '';
   const notes = [];
   if (v.items?.some((r) => r.dayBought || r.daySold)) {
-    notes.push('当日盈亏按成交订单分段计算：昨日持仓×(现价−昨收) + 今日买入×(现价−买入价) + 今日卖出×(卖价−昨收)。');
+    notes.push('逐持仓「当日盈亏」按成交订单分段计算：昨日持仓×(现价−昨收) + 今日买入×(现价−买入价) + 今日卖出×(卖价−昨收)；账户总当日盈亏为账户口径（总资产−上一交易日收盘）。当日清仓的持仓以「已清仓」行保留：当日盈亏与累计盈亏（周期已实现=累计卖出−累计买入）继续显示，持股数与市值置空，下一交易日起消失。');
   }
   const body = renderList(v, '模拟持仓', [
     { label: '代码', render: (r) => r.symbol }, { label: '名称', render: (r) => r.name },
-    { label: '持股', render: (r) => r.shares }, { label: '成本价', render: (r) => r.costPrice },
+    { label: '持股', render: (r) => (r.shares ? r.shares : 0) }, { label: '成本价', render: (r) => r.costPrice },
     { label: '现价', render: (r) => r.price }, { label: '最新涨跌幅', render: (r) => (r.pctChange == null ? '-' : `${r.pctChange >= 0 ? '+' : ''}${r.pctChange}%`) },
     { label: '当日盈亏', render: (r) => (r.dayPnl == null ? '-' : `${r.dayPnl >= 0 ? '+' : ''}${r.dayPnl}`) },
     { label: '市值', render: (r) => r.marketValue },
@@ -343,6 +343,31 @@ function renderTrades(v) {
     { label: '价格', render: (r) => r.price }, { label: '股数', render: (r) => r.shares },
     { label: '金额', render: (r) => r.amount },
   ], '暂无成交记录。');
+}
+
+function renderPortfolioSync(v) {
+  const plans = Array.isArray(v.plans) ? v.plans : [];
+  const rows = plans.map((p) => ({
+    symbol: p.symbol,
+    name: p.name,
+    action: p.action === 'buy' ? '买入' : p.action === 'sell' ? '卖出' : '不变',
+    shares: p.action === 'buy' || p.action === 'sell' ? p.shares : '-',
+    price: p.action === 'buy' || p.action === 'sell' ? p.price : '-',
+    from: `${p.from?.shares ?? 0} @ ${p.from?.costPrice ?? '-'}`,
+    to: `${p.to?.shares ?? 0}${p.to?.costPrice ? ` @ ${p.to.costPrice}` : ''}`,
+  }));
+  const title = v.dryRun ? '同步持仓计划（dryRun 预览，未落盘）' : '同步持仓已执行';
+  const body = renderList({ items: rows }, title, [
+    { label: '代码', render: (r) => r.symbol }, { label: '名称', render: (r) => r.name },
+    { label: '动作', render: (r) => r.action }, { label: '股数', render: (r) => r.shares },
+    { label: '成交价', render: (r) => r.price },
+    { label: '当前', render: (r) => r.from }, { label: '目标', render: (r) => r.to },
+  ], '目标与当前持仓完全一致，无需任何买卖动作。');
+  const s = v.summary;
+  const tail = s
+    ? `\n对齐后：可用现金 ${s.cash}，总资产 ${s.totalAssets}（持仓 ${s.items?.length ?? 0} 只），当日盈亏 ${s.totalDayPnl}。`
+    : '\n这是预览，未写入任何流水；确认后传 dryRun:false 才会按「先卖后买」落盘。';
+  return `${body}${tail}\n\n模拟仓为本地记账，不接券商、不构成交易建议。`;
 }
 
 function renderAlerts(v) {
@@ -848,7 +873,7 @@ export function apply(ctx) {
     parameters: {
       action: { type: 'string', enum: ['list', 'extract', 'task', 'cancel'], description: 'list 查看（默认）/ extract 启动提取任务 / task 查询任务进度 / cancel 停止任务' },
       page: { type: 'integer', description: '页码，默认 1' },
-      pageSize: { type: 'integer', description: '每页条数 1~50，默认 30' },
+      pageSize: { type: 'integer', description: '每页条数 1~200，默认 30' },
       userId: { type: 'string', description: '按博主 user_id 过滤（可选）' },
       keyword: { type: 'string', description: '关键词过滤（可选）' },
       days: { type: 'integer', description: '只看最近 N 天（可选）' },
@@ -868,9 +893,9 @@ export function apply(ctx) {
   // 11) 模拟仓
   ctx.tools.register(defineTool({
     name: 'hitrading_portfolio',
-    description: '模拟仓交易与持仓（纯本地记账，不接券商、不下真实订单）：买入/卖出按实时现价成交（可指定价格），成本价按成交订单摊薄重算（每笔成交后 成本=（累计买入−累计卖出）/当前股数，支持手动调整），带现金账户（初始 171 万）与成交流水；查看实时市值、累计盈亏、按成交订单分段计算的当日盈亏；盘中交易时段（9:25–11:30、13:00–15:00）每分钟自动采样当日盈亏（intraday，趋势图标注最高/最低）；每日盈亏记录（交易日 15:00 后自动记录当日账户盈亏，可手动记录/覆盖）。',
+    description: '模拟仓交易与持仓（纯本地记账，不接券商、不下真实订单）：买入/卖出按实时现价成交（可指定价格），成本价按成交订单摊薄重算（每笔成交后 成本=（累计买入−累计卖出）/当前股数，支持手动调整），带现金账户（初始 171 万）与成交流水；sync 智能对齐实盘持仓（按截图股数/成本反算补买卖流水）；查看实时市值、累计盈亏、当日盈亏（账户口径：总资产−上一交易日收盘，清仓不丢已实现盈亏，逐持仓行按昨收/成交价分段）；当日清仓的持仓保留在列表（保留当日盈亏与总盈亏，持股数与市值置空），下一交易日起不再显示（当日再买入自动复活）；盘中交易时段（9:25–11:30、13:00–15:00）每分钟自动采样当日盈亏（intraday，趋势图标注最高/最低）；每日盈亏记录（交易日 15:00 后自动记录当日账户盈亏，可手动记录/覆盖）。',
     parameters: {
-      action: { type: 'string', required: true, enum: ['buy', 'sell', 'sentence', 'setCost', 'list', 'trades', 'daypnl', 'daypnlRecord', 'intraday', 'reset'], description: 'buy 买入 / sell 卖出 / sentence 一句话下单（如：买入胜宏科技500股价格145.11、卖出胜宏科技500股、清仓胜宏科技）/ setCost 调整持仓成本价 / list 查看持仓 / trades 成交流水 / daypnl 查看每日盈亏记录 / daypnlRecord 记录（覆盖）当日盈亏 / intraday 查看盘中每分钟盈亏采样（9:25–15:00）/ reset 重置模拟仓' },
+      action: { type: 'string', required: true, enum: ['buy', 'sell', 'sentence', 'setCost', 'sync', 'list', 'trades', 'daypnl', 'daypnlRecord', 'intraday', 'reset'], description: 'buy 买入 / sell 卖出 / sentence 一句话下单（如：买入胜宏科技500股价格145.11、卖出胜宏科技500股、清仓胜宏科技）/ setCost 调整持仓成本价 / sync 智能对齐实盘（按 holdings 反算补齐买卖流水，先 dryRun:true 预览）/ list 查看持仓 / trades 成交流水 / daypnl 查看每日盈亏记录 / daypnlRecord 记录（覆盖）当日盈亏 / intraday 查看盘中每分钟盈亏采样（9:25–15:00）/ reset 重置模拟仓' },
       text: { type: 'string', description: 'sentence 必填：一句话指令，如「买入胜宏科技500股价格145.11」「卖出胜宏科技500股价格145.11」「清仓胜宏科技」' },
       symbol: { type: 'string', description: '6 位 A股代码（buy/sell/setCost 必填）' },
       shares: { type: 'integer', description: '股数（buy/sell 必填，正整数）' },
@@ -879,15 +904,17 @@ export function apply(ctx) {
       count: { type: 'integer', description: 'daypnl/trades 返回条数，默认 30' },
       date: { type: 'string', description: 'intraday 采样日期（YYYY-MM-DD，缺省今天）' },
       keepPositions: { type: 'boolean', description: 'reset 时是否保留现有持仓（默认 false 清空）' },
+      holdings: { type: 'array', items: { type: 'object', additionalProperties: true, properties: { symbol: { type: 'string' }, shares: { type: 'number' }, costPrice: { type: 'number' }, realizedPnl: { type: 'number' }, name: { type: 'string' } } }, description: 'sync 必填：目标持仓快照数组 [{symbol,shares,costPrice,realizedPnl?}, ...]；shares=0 表示已清仓，realizedPnl 为截图累计盈亏（用于反推卖价）' },
+      dryRun: { type: 'boolean', description: 'sync 时 true 只返回反算计划不落盘（默认 false 直接执行）' },
     },
     output: {
       schema: { type: 'json' },
       render: (_a, v) => [{
         type: 'text',
-        text: v.costAdjusted ? renderCostAdjusted(v) : (v.side ? renderTradeFill(v) : (v.source ? renderDayRecord(v) : (v.max !== undefined && Array.isArray(v.items) ? renderIntraday(v) : (v.today && Array.isArray(v.items) ? renderDayPnlList(v) : (Array.isArray(v.items) && v.items[0]?.side ? renderTrades(v) : renderPortfolio(v)))))),
+        text: v.costAdjusted ? renderCostAdjusted(v) : (v.side ? renderTradeFill(v) : (v.source ? renderDayRecord(v) : (Array.isArray(v.plans) ? renderPortfolioSync(v) : (v.max !== undefined && Array.isArray(v.items) ? renderIntraday(v) : (v.today && Array.isArray(v.items) ? renderDayPnlList(v) : (Array.isArray(v.items) && v.items[0]?.side ? renderTrades(v) : renderPortfolio(v))))))),
       }],
     },
-    execute: ({ action, text, symbol, shares, price, costPrice, date, keepPositions }) => runOp(`portfolio.${action}`, { text, symbol, shares, price, costPrice, date, keepPositions }, tables),
+    execute: ({ action, text, symbol, shares, price, costPrice, date, keepPositions, holdings, dryRun }) => runOp(`portfolio.${action}`, { text, symbol, shares, price, costPrice, date, keepPositions, holdings, dryRun }, tables),
     presentCall: (a) => ({ card: 'generic', title: '模拟仓', rawInput: a }),
   }));
 

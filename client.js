@@ -1291,7 +1291,8 @@ window.__ModuleLoader__.load({
       const onMove = (e) => {
         const r = e.currentTarget.getBoundingClientRect();
         if (!r.width) return;
-        const vx = ((e.clientX - r.left) / r.width) * W;
+        // 鼠标横坐标 → SVG 坐标：hover 矩形覆盖 [padL, W-padR]，屏幕像素宽 r.width 对应 SVG 宽 W-padL-padR
+        const vx = padL + ((e.clientX - r.left) / r.width) * (W - padL - padR);
         let best = null, bd = Infinity;
         for (const p of points) {
           if (p.totalDayPnl == null) continue;
@@ -2097,24 +2098,25 @@ window.__ModuleLoader__.load({
       const columns = [
         { label: '代码', render: (r) => h('span', { style: { fontWeight: 600 } }, r.symbol) },
         { label: '名称', key: 'name' },
-        { label: '持股', key: 'shares', align: 'right' },
+        { label: '持股', key: 'shares', align: 'right', render: (r) => ((r.shares || 0) > 0 ? r.shares : h('span', { style: { opacity: .6 }, title: `已清仓（${r.closedAt ? r.closedAt.slice(0, 10) : ''}），下一交易日起不再显示` }, '0')) },
         { label: '成本价', key: 'costPrice', align: 'right' },
         { label: '现价', key: 'price', align: 'right' },
         { label: '最新涨跌幅', headerTitle: '当日涨跌幅（现价 vs 昨收）', render: (r) => (r.pctChange == null ? '-' : `${r.pctChange >= 0 ? '+' : ''}${r.pctChange}%`), className: (r) => (r.pctChange == null ? '' : r.pctChange >= 0 ? 'htx-up' : 'htx-down'), align: 'right', sortable: true, sortValue: (r) => (r.pctChange ?? null) },
         { label: '当日盈亏', headerTitle: '按成交订单分段计算：昨日持仓×(现价−昨收) + 今日买入×(现价−买入价) + 今日卖出×(卖价−昨收)', render: (r) => (r.dayPnl == null ? '-' : `${r.dayPnl >= 0 ? '+' : ''}${fmt(r.dayPnl)}`), className: (r) => (r.dayPnl == null ? '' : r.dayPnl >= 0 ? 'htx-up' : 'htx-down'), align: 'right', sortable: true, sortValue: (r) => (r.dayPnl ?? null),
           cellTitle: (r) => (r.dayBought || r.daySold ? `今日成交：买 ${r.dayBought || 0} 股${r.dayAvgBuy != null ? ` @ ${r.dayAvgBuy}` : ''}，卖 ${r.daySold || 0} 股${r.dayAvgSell != null ? ` @ ${r.dayAvgSell}` : ''}；当日盈亏已按成交价分段计算` : null) },
         { label: '市值', key: 'marketValue', align: 'right' },
-        { label: '盈亏', headerTitle: '持仓累计盈亏 =（现价 − 成本价）× 股数', render: (r) => `${fmt(r.pnl)} (${fmt(r.pnlPct)}%)`, className: (r) => (r.pnl >= 0 ? 'htx-up' : 'htx-down'), align: 'right' },
+        { label: '盈亏', headerTitle: '持仓累计盈亏 =（现价 − 成本价）× 股数；已清仓行 = 该持仓周期累计已实现盈亏（累计卖出 − 累计买入）', cellTitle: (r) => (!(r.shares > 0) && r.closedAt ? '已清仓：保留该持仓周期的累计已实现盈亏（累计卖出金额 − 累计买入金额），持股数与市值已置空' : null), render: (r) => `${fmt(r.pnl)} (${fmt(r.pnlPct)}%)`, className: (r) => (r.pnl >= 0 ? 'htx-up' : 'htx-down'), align: 'right' },
         { label: '', render: (r) => h('span', { className: 'htx-rowBtns' },
             h('button', {
               className: 'htx-btn htx-btnSm htx-btnAccent',
               title: `给 ${r.name || r.symbol} 加仓：预填代码，输入追加股数后点「买入」（成本按加权平均更新）`,
               onClick: () => { setForm({ symbol: r.symbol, shares: '', price: '' }); setIntent({ side: 'buy', symbol: r.symbol, name: r.name }); },
             }, '加仓'),
-            h('button', { className: 'htx-btn htx-btnSm htx-btnDanger', title: `卖出 ${r.name || r.symbol}`, onClick: () => { setForm({ symbol: r.symbol, shares: String(r.shares), price: '' }); setIntent({ side: 'sell', symbol: r.symbol, name: r.name }); } }, '卖出'),
+            h('button', { className: 'htx-btn htx-btnSm htx-btnDanger', disabled: !(r.shares > 0), title: (r.shares > 0) ? `卖出 ${r.name || r.symbol}` : '已清仓，无可卖持仓', onClick: () => { setForm({ symbol: r.symbol, shares: String(r.shares), price: '' }); setIntent({ side: 'sell', symbol: r.symbol, name: r.name }); } }, '卖出'),
             h('button', {
               className: 'htx-btn htx-btnSm',
-              title: `调整 ${r.name || r.symbol} 的成本价（记账修正：累计盈亏按新成本重算，现金与流水不变）`,
+              disabled: !(r.shares > 0),
+              title: (r.shares > 0) ? `调整 ${r.name || r.symbol} 的成本价（记账修正：累计盈亏按新成本重算，现金与流水不变）` : '已清仓，无需调整成本',
               onClick: () => { setForm({ symbol: r.symbol, shares: '', price: '' }); setCostVal(r.costPrice != null ? String(r.costPrice) : ''); setIntent({ side: 'cost', symbol: r.symbol, name: r.name }); },
             }, '改成本')) },
       ];
@@ -2124,6 +2126,7 @@ window.__ModuleLoader__.load({
       const realizedPnl = data.value?.realizedPnl;
       const floatAdj = data.value?.floatAdj;
       const tdp = data.value?.totalDayPnl;
+      const dayPnlSettled = data.value?.dayPnlSettled;
       const cashV = data.value?.cash;
       const assets = data.value?.totalAssets;
       // 排序三态：desc → asc → 取消（与自选页一致，null 沉底）
@@ -2186,9 +2189,9 @@ window.__ModuleLoader__.load({
         items.length ? h('div', { className: 'htx-metrics' },
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel' }, '总资产'), h('p', { className: 'htx-metricValue' }, fmt(assets))),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '模拟盘买入不校验现金，可为负数（负债状态）' }, '可用现金'), h('p', { className: 'htx-metricValue ' + (cashV < 0 ? 'htx-down' : '') }, cashV == null ? '-' : `${cashV < 0 ? '−' : ''}${fmt(Math.abs(cashV))}`)),
-          h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '昨日持仓按（现价−昨收），今日买入按（现价−买入价），今日卖出按（卖价−昨收）分段计算' }, '当日盈亏', h('span', { style: { fontWeight: 400, opacity: .65, marginLeft: 4 } }, '（含今日成交）')), h('p', { className: 'htx-metricValue ' + (tdp >= 0 ? 'htx-up' : 'htx-down') }, tdp == null ? '-' : `${tdp >= 0 ? '+' : ''}${fmt(tdp)}`)),
+          h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '账户口径：当前总资产 − 上一交易日收盘总资产（成交只在现金↔市值间划转，清仓不丢已实现盈亏）\n逐持仓行内当日盈亏按（现价−昨收/买入价/卖出价）分段，二者差额为今日已了结持仓的盈亏' }, '当日盈亏', h('span', { style: { fontWeight: 400, opacity: .65, marginLeft: 4 } }, '（账户口径）')), h('p', { className: 'htx-metricValue ' + (tdp >= 0 ? 'htx-up' : 'htx-down') }, tdp == null ? '-' : `${tdp >= 0 ? '+' : ''}${fmt(tdp)}`), dayPnlSettled != null && dayPnlSettled !== 0 && h('p', { className: 'htx-metricLabel', style: { marginTop: 2, fontWeight: 400 }, title: '今日已了结（清仓/日内往返）持仓的当日盈亏，保留在现金里；逐持仓行只显示在持股票' }, `已了结 ${dayPnlSettled >= 0 ? '+' : ''}${fmt(dayPnlSettled)}`)),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: `累计净盈亏 = 总资产 − 初始资金（含清仓兑现与持仓浮盈，恒等口径）\n持仓浮盈(摊薄口径) ${tp == null ? '-' : `${tp >= 0 ? '+' : ''}${fmt(tp)}`} · 已兑现 ${realizedPnl == null ? '-' : `${realizedPnl >= 0 ? '+' : ''}${fmt(realizedPnl)}`}` }, '累计盈亏', h('span', { style: { fontWeight: 400, opacity: .65, marginLeft: 4 } }, '（净·恒等）')), h('p', { className: 'htx-metricValue ' + (netPnl != null && netPnl >= 0 ? 'htx-up' : netPnl != null ? 'htx-down' : '') }, netPnl == null ? '-' : `${netPnl >= 0 ? '+' : ''}${fmt(netPnl)}`), netPnl != null && h('p', { className: 'htx-metricLabel', style: { marginTop: 2, fontWeight: 400 } }, `浮盈 ${floatAdj == null ? '-' : `${floatAdj >= 0 ? '+' : ''}${fmt(floatAdj)}`} · 已兑现 ${realizedPnl == null ? '-' : `${realizedPnl >= 0 ? '+' : ''}${fmt(realizedPnl)}`}`)),
-          h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel' }, '持仓数'), h('p', { className: 'htx-metricValue' }, String(items.length)))) : null,
+          h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel' }, '持仓数'), h('p', { className: 'htx-metricValue' }, String(items.filter((r) => (r.shares || 0) > 0).length)))) : null,
         // 数据优先：已有数据就一直显示表格，静默刷新只换数据
         data.value == null
           ? (data.error ? h(ErrorBox, { error: data.error }) : h(Spinner))
@@ -2614,10 +2617,12 @@ window.__ModuleLoader__.load({
     function WeiboView() {
       const [onlyWatch, setOnlyWatch] = useState(false);
       const [wUser, setWUser] = useState(null);
+      const [page, setPage] = useState(1);
+      const [pageSize, setPageSize] = useState(100); // 默认每页 100 条（服务端上限 200）
       const modelOpts = useData(() => api('weibo.model.options'), []);
       const modelCur = useData(() => api('weibo.model.get'), []);
       const [savingModel, setSavingModel] = useState(false);
-      const wb = useData(() => api('weibo', { pageSize: 50, ...(wUser ? { userId: wUser } : {}) }), [wUser], { refreshMs: 120_000 });
+      const wb = useData(() => api('weibo', { page, pageSize, ...(wUser ? { userId: wUser } : {}) }), [wUser, page, pageSize], { refreshMs: 120_000 });
       // 提取任务：Host 侧后台运行，这里只轮询进度（离开页面也不会中断）
       const task = useData(() => api('weibo.task'), [], { refreshMs: 3_000 });
       const running = task.value?.status === 'running';
@@ -2629,6 +2634,11 @@ window.__ModuleLoader__.load({
       const bloggerNames = new Set(watchRows.map((w) => w.name).filter(Boolean));
       const filtered = onlyWatch ? raw.filter(matchWatch) : raw;
       const pending = raw.filter((w) => !w.extracted).length;
+      const maxPage = Math.max(1, Math.ceil((totalN || raw.length || 1) / pageSize));
+      // 数据变少或翻到最后一页之后时，把页码拉回有效范围（crawler 越界页返回空列表但 total 仍有效）
+      useEffect(() => { if (totalN > 0 && page > maxPage) setPage(maxPage); }, [totalN, page, maxPage]);
+      // 切换博主筛选回到第 1 页
+      const pickUser = (id) => { setWUser(id); setPage(1); };
 
       const setModel = async (value) => {
         if (savingModel) return;
@@ -2709,11 +2719,11 @@ window.__ModuleLoader__.load({
           : !filtered.length ? h(Empty, { text: '自选股相关的微博暂无', hint: '关闭「只看自选」查看全部' })
           : h('div', null,
             bloggers.length ? h('div', { className: 'htx-catChips' },
-              h('button', { type: 'button', className: 'htx-catChip', 'aria-pressed': wUser == null, onClick: () => setWUser(null) }, '全部博主', h('b', null, String(totalN))),
+              h('button', { type: 'button', className: 'htx-catChip', 'aria-pressed': wUser == null, onClick: () => pickUser(null) }, '全部博主', h('b', null, String(totalN))),
               bloggers.map((b) => h('button', {
                 key: b.userId, type: 'button', className: 'htx-catChip',
                 'aria-pressed': wUser === b.userId,
-                onClick: () => setWUser(wUser === b.userId ? null : b.userId),
+                onClick: () => pickUser(wUser === b.userId ? null : b.userId),
                 title: `只看 @${b.name}`,
               }, `@${b.name}`))) : null,
             h('ul', { className: 'htx-tl' },
@@ -2730,7 +2740,14 @@ window.__ModuleLoader__.load({
                   }, `已提取${w.extracted.stocks?.length ? ` ${w.extracted.stocks.length}` : ''}`) : null),
                 h('div', { className: 'htx-tlSum', style: { WebkitLineClamp: 4 } }, (w.text || '').replace(/\s+/g, ' ').trim()),
                 w.extracted?.stocks?.length ? h('div', { className: 'htx-reasonChips', style: { marginTop: 3 } },
-                  w.extracted.stocks.map((st) => h('span', { key: st.code, className: 'htx-reasonChip', title: st.code }, st.name || st.code))) : null)))));
+                  w.extracted.stocks.map((st) => h('span', { key: st.code, className: 'htx-reasonChip', title: st.code }, st.name || st.code))) : null))),
+              h('div', { className: 'htx-toolbar', style: { marginTop: 4 } },
+                h('span', { className: 'htx-meta' }, `第 ${Math.min(page, maxPage)}/${maxPage} 页 · 共 ${totalN} 条 · 每页 ${pageSize} 条`),
+                h('button', { className: 'htx-btn htx-btnSm', disabled: page <= 1, onClick: () => setPage(1) }, '首页'),
+                h('button', { className: 'htx-btn htx-btnSm', disabled: page <= 1, onClick: () => setPage(page - 1) }, '上一页'),
+                h('button', { className: 'htx-btn htx-btnSm', disabled: page >= maxPage, onClick: () => setPage(page + 1) }, '下一页'),
+                h('select', { className: 'htx-input', style: { width: 108 }, value: String(pageSize), title: '每页条数', onChange: (e) => { setPageSize(Number(e.target.value) || 100); setPage(1); } },
+                  [50, 100, 200].map((n) => h('option', { key: n, value: String(n) }, `每页 ${n} 条`))))));
     }
 
     // ---------- 预警 ----------
@@ -2985,7 +3002,7 @@ POST /api
         op: 'weibo', title: '微博监控（Weibo Crawler 本地服务）',
         params: [
           ['action', 'string', '否', 'list 查看（默认）/ extract 提取股票'],
-          ['page / pageSize', 'number', '否', '分页，pageSize 1~50'],
+          ['page / pageSize', 'number', '否', '分页，pageSize 1~200'],
           ['userId', 'string', '否', '按博主 user_id 过滤'],
           ['keyword', 'string', '否', '关键词过滤'],
           ['days', 'number', '否', '只看最近 N 天'],
@@ -3378,7 +3395,7 @@ POST /api
         "dayBought": 100, "dayAvgBuy": 11.5, "daySold": 0, "dayAvgSell": null
       }
     ],
-    "totalPnl": 31, "totalValue": 1181, "totalDayPnl": 31,
+    "totalPnl": 31, "totalValue": 1181, "totalDayPnl": 31, "dayPnlSettled": 0,
     "cash": 1710000, "initialCash": 1710000, "totalAssets": 1711181
   }
 }
@@ -3411,8 +3428,14 @@ POST /api
 
 // 成本价按摊薄成本：每笔成交后重算 =（累计买入金额 − 累计卖出金额）/ 当前股数（卖出盈利摊低、亏损摊高）。
 // dayPnl 按成交订单分段：昨日持仓×(现价−昨收) + 今日买入×(现价−买入价) + 今日卖出×(卖价−昨收)；
-// 当日有成交的 item 额外带 dayBought/daySold/dayAvgBuy/dayAvgSell；totalDayPnl 为全部持仓当日盈亏合计。
+// 当日有成交的 item 额外带 dayBought/daySold/dayAvgBuy/dayAvgSell。
+// totalDayPnl 为账户口径：当前总资产 − 上一交易日收盘总资产（daily 表快照）；
+// 清仓/日内往返不丢已实现盈亏；dayPnlSettled = totalDayPnl − Σitems.dayPnl = 今日已了结持仓的盈亏；
+// 上一交易日无快照或行情不完整时退回逐持仓求和（dayPnlSettled=null）。
 // pnl =（现价 − 成本价）× 股数，为持仓累计盈亏（摊薄口径，含已实现部分）。
+// 当日清仓保留「墓碑行」：shares=0 + closedAt，列表继续显示该股并保留当日盈亏与总盈亏
+// （总盈亏 = 该持仓周期累计已实现 = 累计卖出金额 − 累计买入金额），持股数显示「已清仓」、
+// 市值置空，下一交易日起不再显示；当日再买入自动复活为全新持仓。
 // 初始资金 = 171 万 + 迁移建仓部分的成本合计；totalAssets = cash + totalValue。
 // 每日盈亏：交易日 15:00 后自动记录当日账户快照（date 唯一，同日手动记录覆盖；
 // source auto=收盘自动，manual=手动；记录的是时点快照，供日后复盘每日盈亏曲线）。
@@ -3735,7 +3758,7 @@ curl -X POST http://127.0.0.1:8099/api \\
         ['公告', '个股公告：类型分类（业绩/激励/并购/增减持/分红/融资/治理）、按代码查询、一键加自选'],
         ['微博', '微博监控（本地 Weibo Crawler）：博主筛选、互动数、已提取标记，支持「提取股票」写入自选'],
         ['数据同步', 'S3 备份/恢复：把自选、模拟仓、预警同步到任意 S3 兼容存储（latest + history 版本），支持跨设备恢复与撤销'],
-        ['模拟仓', '带 171 万现金账户的模拟交易：买入/卖出按实时现价成交（可指定价格），成本价按成交订单摊薄重算（支持手动调整），当日盈亏分段计算（昨日持仓按昨收、今日成交按成交价）；盘中 9:25–15:00 每分钟自动采样并实时显示当日盈亏趋势图（标注最高/最低），每日盈亏记录交易日 15:00 后自动落库（可手动记录/覆盖）'],
+        ['模拟仓', '带 171 万现金账户的模拟交易：买入/卖出按实时现价成交（可指定价格），成本价按成交订单摊薄重算（支持手动调整），当日盈亏按账户口径计算（总资产−上一交易日收盘，清仓不丢已实现盈亏，逐持仓行按昨收/成交价分段）；盘中 9:25–15:00 每分钟自动采样并实时显示当日盈亏趋势图（标注最高/最低），每日盈亏记录交易日 15:00 后自动落库（可手动记录/覆盖）'],
         ['选股', '按涨跌幅/成交额/换手/市值排序，叠加市盈率、市值、涨幅、换手区间过滤'],
         ['回测', '双均线/MACD/RSI 策略回测，出权益曲线、收益、回撤、夏普、胜率'],
         ['预警', '设置价格/涨跌幅阈值，交易时段由定时器检查并标记「已触发」'],
