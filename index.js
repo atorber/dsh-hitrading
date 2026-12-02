@@ -6,7 +6,7 @@ import { normalizeSymbols } from './lib/symbol.js';
 import { getQuotes } from './lib/quotes.js';
 import { openStore } from './lib/db.js';
 import { getWeibos, extractStocksFromWeibos, weiboExtractStats } from './lib/weibo.js';
-import { runOp, strategies, TIERS, DOMAINS, PCT_N, captureDailyPnlAuto, captureIntradayPnl } from './lib/ops.js';
+import { runOp, strategies, TIERS, DOMAINS, PCT_N, captureDailyPnlAuto, captureIntradayPnl, bjStamp } from './lib/ops.js';
 import { captureAuctionSnapshot } from './lib/auction.js';
 import { VERSION } from './lib/version.js';
 
@@ -240,7 +240,7 @@ function renderWatchlist(v) {
     { label: '关注度', render: (r) => TIERS[r.tier] ?? '基础股' },
     { label: '领域', render: (r) => DOMAINS[r.domain] ?? '-' },
     { label: '标签', render: (r) => (r.tags?.length ? r.tags.join('、') : '-') },
-    { label: '加入时间', render: (r) => r.addedAt?.slice(0, 10) },
+    { label: '加入时间', render: (r) => (r.addedAt ? bjStamp(r.addedAt, 10) : '-') },
   ], '自选股为空。');
   const cloud = v.tagCloud?.length
     ? `\n标签统计：${v.tagCloud.map((t) => `${t.tag}(${t.count})`).join('、')}`
@@ -337,7 +337,7 @@ function renderPortfolio(v) {
 
 function renderTrades(v) {
   return renderList(v, '成交流水', [
-    { label: '时间', render: (r) => (r.time ? r.time.slice(0, 19).replace('T', ' ') : '-') },
+    { label: '时间', render: (r) => (r.time ? bjStamp(r.time) : '-') },
     { label: '方向', render: (r) => (r.side === 'buy' ? '买入' : '卖出') },
     { label: '代码', render: (r) => r.symbol }, { label: '名称', render: (r) => r.name },
     { label: '价格', render: (r) => r.price }, { label: '股数', render: (r) => r.shares },
@@ -376,7 +376,7 @@ function renderAlerts(v) {
     { label: '名称', render: (r) => r.name }, { label: '条件', render: (r) => r.condition },
     { label: '阈值', render: (r) => r.value },
     { label: '状态', render: (r) => (r.triggered ? '已触发' : r.enabled ? '监控中' : '停用') },
-    { label: '最近触发', render: (r) => (r.lastTriggeredAt ? r.lastTriggeredAt.slice(0, 16).replace('T', ' ') : '-') },
+    { label: '最近触发', render: (r) => (r.lastTriggeredAt ? bjStamp(r.lastTriggeredAt, 16) : '-') },
   ], '预警规则为空。');
 }
 
@@ -388,8 +388,8 @@ function renderSync(v) {
       `## 数据同步（S3）`,
       `连接：${f(v.config.endpoint)} / ${f(v.config.bucket)}（prefix ${f(v.config.prefix)}，region ${f(v.config.region) || '默认'}）`,
     ];
-    if (v.lastPush) lines.push(`上次上传：${v.lastPush.at?.slice(0, 19).replace('T', ' ')} · ${(v.lastPush.bytes / 1024).toFixed(1)} KB · ${v.lastPush.key}`);
-    if (v.lastPull) lines.push(`上次恢复：${v.lastPull.at?.slice(0, 19).replace('T', ' ')} · 云端导出于 ${v.lastPull.restoredFrom?.slice(0, 19).replace('T', ' ')}`);
+    if (v.lastPush) lines.push(`上次上传：${bjStamp(v.lastPush.at)} · ${(v.lastPush.bytes / 1024).toFixed(1)} KB · ${v.lastPush.key}`);
+    if (v.lastPull) lines.push(`上次恢复：${bjStamp(v.lastPull.at)} · 云端导出于 ${bjStamp(v.lastPull.restoredFrom)}`);
     if (v.note) lines.push(v.note);
     return lines.join('\n');
   }
@@ -400,7 +400,7 @@ function renderSync(v) {
   }
   if (v.dryRun) {
     const lines = (v.plan || []).map((p) => `${p.table}: 云端 ${p.remoteCount} · 本地 ${p.localCount} · 覆盖更新 ${p.toUpdate} · 新增 ${p.toAdd} · 本地独有保留 ${p.localOnly}`);
-    return `恢复预览（云端导出于 ${v.exportedAt?.slice(0, 19).replace('T', ' ')}）：\n${lines.join('\n')}\n确认后用 apply:true 执行。`;
+    return `恢复预览（云端导出于 ${bjStamp(v.exportedAt)}）：\n${lines.join('\n')}\n确认后用 apply:true 执行。`;
   }
   if (v.written) return `恢复完成（合并式）：${Object.entries(v.written).map(([t, n]) => `${t}×${n}`).join('、')}`;
   if (v.note) return v.note;

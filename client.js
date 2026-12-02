@@ -22,6 +22,13 @@ window.__ModuleLoader__.load({
     }
 
     const fmt = (n) => (n == null ? '-' : n);
+    // UTC ISO → 北京时间字符串：流水/预警/同步等记录按 UTC ISO 存储（数据口径正确），
+    // 展示层统一转北京时间；end/start 控制截取（紧凑格式传 (16, 5) 得 'MM-DD HH:mm'）。
+    const bjStamp = (iso, end = 19, start = 0) => {
+      const t = new Date(iso ?? '').getTime();
+      if (!Number.isFinite(t)) return '';
+      return new Date(t + 8 * 3600_000).toISOString().slice(start, end).replace('T', ' ');
+    };
 
     const CSS = `
 /* ===== HiTrading 控制台设计系统（专业终端风格）===== */
@@ -2236,7 +2243,7 @@ window.__ModuleLoader__.load({
             ? h('table', { className: 'htx-table' },
                 h('thead', null, h('tr', null, ['时间', '方向', '代码', '名称', '价格', '股数', '金额'].map((t) => h('th', { key: t }, t)))),
                 h('tbody', null, trades.value.items.map((t) => h('tr', { key: t.id || t.time },
-                  h('td', null, (t.time || '').slice(5, 16).replace('T', ' ')),
+                  h('td', null, bjStamp(t.time, 16, 5) || '-'),
                   h('td', null, h('span', { className: t.side === 'buy' ? 'htx-up' : 'htx-down', style: { fontWeight: 600 } }, t.side === 'buy' ? '买入' : '卖出')),
                   h('td', null, t.symbol), h('td', null, t.name),
                   h('td', { className: 'htx-num' }, fmt(t.price)),
@@ -2262,7 +2269,7 @@ window.__ModuleLoader__.load({
                   h('td', { className: 'htx-num' }, fmt(r.cash)),
                   h('td', { className: 'htx-num' }, String(r.positions ?? '-')),
                   h('td', null, r.source === 'auto' ? '自动' : '手动'),
-                  h('td', { className: 'htx-meta' }, (r.recordedAt || '').slice(5, 16).replace('T', ' '))))))
+                  h('td', { className: 'htx-meta' }, bjStamp(r.recordedAt, 16, 5) || '-')))))
             : h('p', { className: 'htx-meta' }, '暂无每日盈亏记录。点击「记录今日盈亏」手动记录，或等交易日 15:00 后自动记录。')) : null);
     }
 
@@ -2736,7 +2743,7 @@ window.__ModuleLoader__.load({
                   bloggerNames.has(w.screenName) ? h('span', { className: 'htx-tag htx-tagReg' }, '已监控') : null,
                   w.extracted ? h('span', {
                     className: 'htx-tag htx-tagExtracted',
-                    title: `已提取 ${w.extracted.stocks?.length || 0} 只（${String(w.extracted.at || '').slice(5, 16).replace('T', ' ')}）`,
+                    title: `已提取 ${w.extracted.stocks?.length || 0} 只（${bjStamp(w.extracted.at, 16, 5) || '-'}）`,
                   }, `已提取${w.extracted.stocks?.length ? ` ${w.extracted.stocks.length}` : ''}`) : null),
                 h('div', { className: 'htx-tlSum', style: { WebkitLineClamp: 4 } }, (w.text || '').replace(/\s+/g, ' ').trim()),
                 w.extracted?.stocks?.length ? h('div', { className: 'htx-reasonChips', style: { marginTop: 3 } },
@@ -2773,7 +2780,7 @@ window.__ModuleLoader__.load({
         { label: '名称', key: 'name' },
         { label: '条件', render: (r) => `${condLabel[r.condition] || r.condition} ${r.value}` },
         { label: '状态', render: (r) => (r.triggered ? '已触发' : r.enabled ? '监控中' : '停用'), className: (r) => (r.triggered ? 'htx-up' : undefined) },
-        { label: '最近触发', render: (r) => (r.lastTriggeredAt ? String(r.lastTriggeredAt).slice(0, 16).replace('T', ' ') : '-') },
+        { label: '最近触发', render: (r) => (r.lastTriggeredAt ? bjStamp(r.lastTriggeredAt, 16) : '-') },
         { label: '', render: (r) => h('button', { className: 'htx-btn htx-btnSm htx-btnDanger', onClick: () => del(r.id) }, '删除') },
       ];
       const items = data.value?.items || [];
@@ -3837,7 +3844,7 @@ node server.js          # 默认 http://127.0.0.1:8099
         const r = await api('sync.pull', apply ? { apply: true } : {});
         if (r.dryRun) {
           const lines = (r.plan || []).map((p) => `${p.table}: 云端 ${p.remoteCount} · 本地 ${p.localCount} · 覆盖更新 ${p.toUpdate} · 新增 ${p.toAdd} · 本地独有保留 ${p.localOnly}`).join('\n');
-          return `【预览】云端备份导出于 ${r.exportedAt?.slice(0, 19).replace('T', ' ')}\n${lines}\n\n确认后点「恢复（写入）」执行；写入前会自动快照本地数据。`;
+          return `【预览】云端备份导出于 ${bjStamp(r.exportedAt) || '-'}\n${lines}\n\n确认后点「恢复（写入）」执行；写入前会自动快照本地数据。`;
         }
         const rows = Object.entries(r.written || {}).filter(([, n]) => n > 0).map(([t, n]) => `${t}×${n}`).join('、') || '无数据';
         return `恢复完成（合并式：云端同名条目覆盖本地，本地独有条目保留）：${rows}\n如需撤销，点「撤销恢复」。`;
@@ -3875,8 +3882,8 @@ node server.js          # 默认 http://127.0.0.1:8099
         result && h('pre', { className: 'htx-syncResult ' + (result.kind === 'err' ? 'htx-syncErr' : '') }, result.text),
         cfg && h('div', { className: 'htx-syncState' },
           h('p', null, '当前配置：', h('b', null, cfg.endpoint), ' / ', h('b', null, cfg.bucket), '（prefix ', cfg.prefix, '，region ', cfg.region || '默认', '）'),
-          info.value?.lastPush && h('p', null, '上次上传：', info.value.lastPush.at?.slice(0, 19).replace('T', ' '), ' · ', (info.value.lastPush.bytes / 1024).toFixed(1), ' KB · ', info.value.lastPush.key),
-          info.value?.lastPull && h('p', null, '上次恢复：', info.value.lastPull.at?.slice(0, 19).replace('T', ' '), ' · 云端导出于 ', info.value.lastPull.restoredFrom?.slice(0, 19).replace('T', ' '))),
+          info.value?.lastPush && h('p', null, '上次上传：', bjStamp(info.value.lastPush.at) || '-', ' · ', (info.value.lastPush.bytes / 1024).toFixed(1), ' KB · ', info.value.lastPush.key),
+          info.value?.lastPull && h('p', null, '上次恢复：', bjStamp(info.value.lastPull.at) || '-', ' · 云端导出于 ', bjStamp(info.value.lastPull.restoredFrom) || '-')),
         h('div', { className: 'htx-callout', style: { marginTop: 12 } },
           '同步范围：自选、模拟仓（持仓/现金/流水/每日/盘中）、预警、微博提取标记；缓存类表（盘前竞价、强势股缓存）默认不同步。恢复为', h('b', null, '合并式'), '：云端同名条目覆盖本地，本地独有条目保留；写入前自动快照本地数据，可「撤销恢复」。SecretKey 仅存本机（~/.dsh/storages/hitrading.db 的 sync 表），不会同步上云。'),
       );

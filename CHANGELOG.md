@@ -19,6 +19,8 @@ git push origin main --follow-tags
 
 ## [Unreleased]
 
+- 修复成交流水、预警「最近触发」、自选「加入时间」、S3 同步「上次上传/恢复」等处时间显示为 UTC 的问题：底层流水/记录时间仍按 UTC ISO 存储（数据口径不变，当日盈亏归属逻辑不受影响），展示层（Agent 文本渲染器与控制台）统一经新增的 `bjStamp` 助手转为北京时间显示，控制台成交流水列同步修正。
+
 ## [1.4.0] - 2026-12-02
 
 - 模拟仓新增 `portfolio.sync` 智能对齐实盘：给定券商截图持仓快照 `holdings=[{symbol,shares,costPrice,realizedPnl?}]`，按摊薄成本口径反算每只需补的买卖股数与成交价（加仓 `P=(S1·C1−S0·C0)/ΔS`、减仓 `P=(S0·C0−S1·C1)/ΔS`、清仓给 `realizedPnl` 时 `P=C1+realizedPnl/S0`），先卖后买走 `buy`/`sell` 补齐流水与现金；清仓后同步修正墓碑行成本与买入流水，保证累计盈亏口径一致。`dryRun:true` 只返回反算计划不落盘，确认后执行。股数相同但成本差 ≥0.01 报错要求改用 `setCost`。配套新增可调用技能 `sync-portfolio`（`.dsh/skills/sync-portfolio/SKILL.md`）：用户附持仓截图并说「同步持仓」即按「提取→dryRun→确认→执行→报告」流程对齐。模拟仓 Agent 工具 `hitrading_portfolio` 的 `action=sync` 与 `holdings`/`dryRun` 参数、插件 `skills/hitrading/SKILL.md` 文档同步更新。
