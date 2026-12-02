@@ -19,7 +19,10 @@ git push origin main --follow-tags
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-02
+
 - 修复 S3 桶错位：浪潮云 OSS 等网关会把 path-style（`/<bucket>/<key>`）的桶段映射回 host 子域对应的旧桶，导致「上传成功但目标桶为空」；`parseConfig` 现在检测到 host 第一段既不等于 bucket、也不是 s3/cos/oss 平台网关段时，自动改写为真虚拟主机 `<bucket>.<其余 host>`，数据正确写入配置的桶。已用浪潮云 OSS 实测（push→读回一致→控制台可见）。
+- S3 请求（PUT/GET/Probe）统一加重试：仅对网络层错误（fetch failed / ECONNRESET / ETIMEDOUT / socket hang up 等）退避重试（最多 3 次、0.6s/1.2s、单次 20s 超时），HTTP 403/404 等状态码错误立即报错；浪潮 rgw 间歇瞬断不再让恢复预览/上传直接弹「fetch failed」。
 
 ## [1.3.0] - 2026-12-01
 
@@ -94,7 +97,8 @@ git push origin main --follow-tags
 
 首个公开版本：11 个 Agent 工具 + 11-Tab 控制台 + 独立本地 HTTP 服务（默认 8099），SQLite 持久化自选/持仓/预警，纯分析不下单。
 
-[Unreleased]: https://github.com/atorber/dsh-hitrading/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/atorber/dsh-hitrading/compare/v1.3.1...HEAD
+[1.3.1]: https://github.com/atorber/dsh-hitrading/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/atorber/dsh-hitrading/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/atorber/dsh-hitrading/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/atorber/dsh-hitrading/compare/v1.1.0...v1.1.1
