@@ -19,6 +19,8 @@ git push origin main --follow-tags
 
 ## [Unreleased]
 
+- 修复 S3 桶错位：浪潮云 OSS 等网关会把 path-style（`/<bucket>/<key>`）的桶段映射回 host 子域对应的旧桶，导致「上传成功但目标桶为空」；`parseConfig` 现在检测到 host 第一段既不等于 bucket、也不是 s3/cos/oss 平台网关段时，自动改写为真虚拟主机 `<bucket>.<其余 host>`，数据正确写入配置的桶。已用浪潮云 OSS 实测（push→读回一致→控制台可见）。
+
 ## [1.3.0] - 2026-12-01
 
 - 数据同步（S3）：新增 `lib/s3.js`（AWS SigV4 签名，零依赖，兼容 AWS S3/阿里云 OSS/腾讯云 COS/浪潮云 OSS/MinIO/R2 等虚拟主机与 path-style 两种寻址）与 `lib/sync.js`（备份/恢复/撤销）；8 个 ops（`sync.config.get/set`、`sync.test`、`sync.push`、`sync.pull`、`sync.rollback`）、Agent 工具 `hitrading_sync`、控制台「数据同步」Tab。上传两份对象：`<prefix>/hitrading-data.json`（覆盖式 latest）+ `<prefix>/history/hitrading-YYYYMMDD-HHmm.json`（按次版本）。恢复默认 dryRun 预览逐表差异，`apply:true` 写入（合并式：云端覆盖同名 key，本地独有条目保留），写入前自动快照本地、可 `sync.rollback` 撤销。同步范围：自选/模拟仓（持仓/现金/流水/每日/盘中）/预警/微博提取标记；SecretKey 仅存本机不随备份上云。已在真实 S3 兼容服务端到端验证（push→GET 回读一致→新库 pull 恢复）。
