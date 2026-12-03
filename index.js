@@ -318,9 +318,10 @@ function renderIntraday(v) {
 
 function renderPortfolio(v) {
   const head = v.cash != null
-    ? `模拟仓 · 可用现金 ${v.cash}，总资产 ${v.totalAssets ?? '-'}（现金+持仓市值 ${v.totalValue}），初始资金 ${v.initialCash ?? '-'}，当日盈亏 ${v.totalDayPnl ?? '-'}${v.dayPnlSettled != null && v.dayPnlSettled !== 0 ? `（含已了结持仓 ${v.dayPnlSettled >= 0 ? '+' : ''}${v.dayPnlSettled}）` : ''}，累计净盈亏 ${v.netPnl ?? '-'}（= 总资产−初始资金。已兑现 ${v.realizedPnl ?? '-'}；持仓浮盈 ${v.openPnl ?? v.totalPnl ?? '-'}，摊薄成本口径、与持仓表逐行一致；注意 浮盈+已兑现 ≠ 净盈亏，差额来自摊入已实现与手动成本对齐）。\n`
+    ? `模拟仓 · 可用现金 ${v.cash}${v.quotesReliable === false ? '，总资产/市值/盈亏：行情不可用（缺价不以 0 估值，暂不显示）' : `，总资产 ${v.totalAssets ?? '-'}（现金+持仓市值 ${v.totalValue}），初始资金 ${v.initialCash ?? '-'}，当日盈亏 ${v.totalDayPnl ?? '-'}${v.dayPnlSettled != null && v.dayPnlSettled !== 0 ? `（含已了结持仓 ${v.dayPnlSettled >= 0 ? '+' : ''}${v.dayPnlSettled}）` : ''}，累计净盈亏 ${v.netPnl ?? '-'}（= 总资产−初始资金。已兑现 ${v.realizedPnl ?? '-'} + 持仓浮盈 ${v.openPnl ?? v.totalPnl ?? '-'} = 净盈亏，倒挤恒等口径；持仓表逐行锚成本口径 Σ盈亏 ${v.openPnlAnchor ?? '-'}，差额来自手动改成本/摊薄重复计入/现金楔子）`}。\n`
     : '';
   const notes = [];
+  if (v.quotesReliable === false) notes.push('⚠ 行情接口不可用或持仓缺价：总资产、持仓市值、净盈亏、当日盈亏暂不显示（不以 0 估值误导），请稍后重试。');
   if (v.items?.some((r) => r.dayBought || r.daySold)) {
     notes.push('逐持仓「当日盈亏」按成交订单分段计算：昨日持仓×(现价−昨收) + 今日买入×(现价−买入价) + 今日卖出×(卖价−昨收)；账户总当日盈亏为账户口径（总资产−上一交易日收盘）。当日清仓的持仓以「已清仓」行保留：当日盈亏与累计盈亏（周期已实现=累计卖出−累计买入）继续显示，持股数与市值置空，下一交易日起消失。');
   }
