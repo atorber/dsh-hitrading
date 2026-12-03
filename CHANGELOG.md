@@ -19,6 +19,7 @@ git push origin main --follow-tags
 
 ## [Unreleased]
 
+- 模拟仓账户六项数据口径定稿（按用户定义，取代下方各版盈亏口径方案）：① `cash`（可用现金）与 `initialCash`（初始资金，默认 1710000）是录入值，可直接修正——新增 `portfolio.setCash`（`cash` 目标值或 `adjustment` 增量）与 `portfolio.setInitial`（`initial`）；② `totalValue`（持仓市值）、`totalAssets`（总资产 = 现金 + 持仓市值）、`openPnl`（持仓浮盈 = Σ仅在持行(现价−成本价)×股数)）均由持仓与实时行情计算，不可直接修正；③ **`realizedPnl`（已兑现）= `initialCash − totalAssets`** 为派生值（正数=累计亏损额，负数=累计盈利），**不可直接修正**，恒等 `totalAssets + realizedPnl = initialCash`、`netPnl = totalAssets − initialCash = −realizedPnl`；④ **移除 `portfolio.setRealized`** 与落盘 `realizedPnl` 语义（已兑现不再逐笔累加、不再存于现金账户行），需调整时修正现金或初始资金即可自动重算；⑤ 兼容字段 `pnlFromAssets`（= `netPnl`）、`assetsGap`（= 0/null）、`realizedReplay`（流水重放参考值）、`lossTotal`（= `realizedPnl`）保留但不参与计算。控制台指标卡、Agent 文本与 `skills/hitrading/SKILL.md` 字段说明同步。
 - 修复成交流水、预警「最近触发」、自选「加入时间」、S3 同步「上次上传/恢复」等处时间显示为 UTC 的问题：底层流水/记录时间仍按 UTC ISO 存储（数据口径不变，当日盈亏归属逻辑不受影响），展示层（Agent 文本渲染器与控制台）统一经新增的 `bjStamp` 助手转为北京时间显示，控制台成交流水列同步修正。
 - 模拟仓持仓盈亏展示增强：`portfolio.list` 新增 `clearedHistory`（成交流水重放出的全部已了结持仓周期，含开仓/清仓时间、持有天数、累计买入/卖出、已实现盈亏，最近 50 条、最近在前）；Agent 文本与控制台新增「已了结持仓」表格，清仓盈亏去向一目了然。控制台指标卡把「累计盈亏」的子行拆为独立「持仓浮盈」与「已兑现」（流水重放、跨清仓周期累计）两张卡，持仓表新增「持仓成本」「占比」两列。
 - 「持仓浮盈」指标卡口径修正：改为与持仓表逐行一致的摊薄口径 Σ(现价−成本价)×股数（`portfolio.list` 新增 `openPnl` 字段，仅在持行、不含墓碑行，清仓日不跳变），替换原先「净盈亏 − 已兑现」的倒挤口径（后者与持仓表相差摊入已实现与手动成本对齐的差额，易误读；`floatAdj` 字段保留、移入 tooltip 作参考）。同步修正 Agent 文本头部盈亏说明与两张卡的 tooltip 口径描述。

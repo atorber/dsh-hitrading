@@ -259,18 +259,26 @@ function renderTradeFill(v) {
   return lines.filter(Boolean).join('\n');
 }
 
-function renderRealizedAdjusted(v) {
-  const sg = (n) => (n == null ? '-' : `${n >= 0 ? '+' : ''}${n}`);
-  return [
-    v.cleared ? '## 已兑现手动修正：已清除' : '## 已兑现手动修正：已更新',
-    `流水重放值 ${sg(v.realizedReplay)}；手动修正 ${sg(v.adjustment)} → 已兑现 ${sg(v.realizedPnl)}。`,
-    `当前口径：已兑现 ${sg(v.realizedPnl)} + 持仓浮盈 ${sg(v.openPnl)} = 累计盈亏 ${sg(v.netPnl)}。`,
-    v.assetsGap != null && Math.abs(v.assetsGap) >= 0.01
-      ? `参考：存量口径（总资产 − 初始资金）= ${sg(v.pnlFromAssets)}，与恒等口径差 ${sg(v.assetsGap)}（因现金未同步变动，属预期）。`
-      : '',
-    '本次修改只改「已兑现」这一项，未改动成交流水、可用现金与持仓成本价。',
-    '\n模拟仓为本地记账，不接券商、不构成投资建议。',
-  ].filter(Boolean).join('\n');
+function renderAccountAdjusted(v) {
+  if (v.cashAdjusted) {
+    return [
+      '## 可用现金已修正',
+      `现金：${v.prevCash} → ${v.cash} 元。`,
+      `总资产 ${v.totalAssets}、已兑现 ${v.realizedPnl}（= 初始资金 − 总资产）、持仓浮盈 ${v.openPnl}、累计盈亏 ${v.netPnl} 均已随新现金重算。`,
+      '本次修改只改「现金」这一项，未改动成交流水、持仓成本价与初始资金。',
+      '\n模拟仓为本地记账，不接券商、不构成投资建议。',
+    ].filter(Boolean).join('\n');
+  }
+  if (v.initialAdjusted) {
+    return [
+      '## 初始资金已修正',
+      `初始资金：${v.prevInitial} → ${v.initial} 元。`,
+      `现金 ${v.cash}、总资产 ${v.totalAssets}、已兑现 ${v.realizedPnl}（= 初始资金 − 总资产）、累计盈亏 ${v.netPnl} 均已随新初始资金重算。`,
+      '本次修改只改「初始资金」这一项，未改动成交流水、可用现金与持仓成本价。',
+      '\n模拟仓为本地记账，不接券商、不构成交易建议。',
+    ].filter(Boolean).join('\n');
+  }
+  return '';
 }
 
 
@@ -333,7 +341,7 @@ function renderIntraday(v) {
 
 function renderPortfolio(v) {
   const head = v.cash != null
-    ? `模拟仓 · 可用现金 ${v.cash}${v.quotesReliable === false ? '，总资产/市值/盈亏：行情不可用（缺价不以 0 估值，暂不显示）' : `，总资产 ${v.totalAssets ?? '-'}（现金+持仓市值 ${v.totalValue}），初始资金 ${v.initialCash ?? '-'}，当日盈亏 ${v.totalDayPnl ?? '-'}${v.dayPnlSettled != null && v.dayPnlSettled !== 0 ? `（含已了结持仓 ${v.dayPnlSettled >= 0 ? '+' : ''}${v.dayPnlSettled}）` : ''}，累计盈亏 ${v.netPnl ?? '-'}（= 已兑现 ${v.realizedPnl ?? '-'} + 持仓浮盈 ${v.openPnl ?? '-'}，恒等口径）${v.pnlFromAssets != null && v.assetsGap != null && Math.abs(v.assetsGap) >= 0.01 ? `；存量口径（总资产−初始资金）为 ${v.pnlFromAssets}，与恒等口径差 ${v.assetsGap >= 0 ? '+' : ''}${v.assetsGap}（来自现金未随手动修正同步）` : ''}`}。\n`
+    ? `模拟仓 · 可用现金 ${v.cash}${v.quotesReliable === false ? '，总资产/市值/盈亏：行情不可用（缺价不以 0 估值，暂不显示）' : `，总资产 ${v.totalAssets ?? '-'}（现金 + 持仓市值 ${v.totalValue}），初始资金 ${v.initialCash ?? '-'}，当日盈亏 ${v.totalDayPnl ?? '-'}${v.dayPnlSettled != null && v.dayPnlSettled !== 0 ? `（含已了结持仓 ${v.dayPnlSettled >= 0 ? '+' : ''}${v.dayPnlSettled}）` : ''}；已兑现 ${v.realizedPnl ?? '-'}（= 初始资金 − 总资产，正数=累计亏损），持仓浮盈 ${v.openPnl ?? '-'}（Σ(现价−成本价)×股数），累计盈亏 ${v.netPnl ?? '-'}（= 总资产 − 初始资金）`}。\n`
     : '';
   const notes = [];
   if (v.quotesReliable === false) notes.push('⚠ 行情接口不可用或持仓缺价：总资产、持仓市值、净盈亏、当日盈亏暂不显示（不以 0 估值误导），请稍后重试。');
@@ -923,7 +931,7 @@ export function apply(ctx) {
     name: 'hitrading_portfolio',
     description: '模拟仓交易与持仓（纯本地记账，不接券商、不下真实订单）：买入/卖出按实时现价成交（可指定价格），成本价按成交订单摊薄重算（每笔成交后 成本=（累计买入−累计卖出）/当前股数，支持手动调整），带现金账户（初始 171 万）与成交流水；sync 智能对齐实盘持仓（按截图股数/成本反算补买卖流水）；查看实时市值、累计盈亏、当日盈亏（账户口径：总资产−上一交易日收盘，清仓不丢已实现盈亏，逐持仓行按昨收/成交价分段）；当日清仓的持仓保留在列表（保留当日盈亏与总盈亏，持股数与市值置空），下一交易日起不再显示（当日再买入自动复活）；盘中交易时段（9:25–11:30、13:00–15:00）每分钟自动采样当日盈亏（intraday，趋势图标注最高/最低）；每日盈亏记录（交易日 15:00 后自动记录当日账户盈亏，可手动记录/覆盖）。',
     parameters: {
-      action: { type: 'string', required: true, enum: ['buy', 'sell', 'sentence', 'setCost', 'setRealized', 'sync', 'list', 'trades', 'daypnl', 'daypnlRecord', 'intraday', 'reset'], description: 'buy 买入 / sell 卖出 / sentence 一句话下单（如：买入胜宏科技500股价格145.11、卖出胜宏科技500股、清仓胜宏科技）/ setCost 调整持仓成本价 / setRealized 手动修正已兑现（target 目标值 / adjustment 增量 / clear 清除）/ sync 智能对齐实盘（按 holdings 反算补齐买卖流水，先 dryRun:true 预览）/ list 查看持仓 / trades 成交流水 / daypnl 查看每日盈亏记录 / daypnlRecord 记录（覆盖）当日盈亏 / intraday 查看盘中每分钟盈亏采样（9:25–15:00）/ reset 重置模拟仓' },
+      action: { type: 'string', required: true, enum: ['buy', 'sell', 'sentence', 'setCost', 'setCash', 'setInitial', 'sync', 'list', 'trades', 'daypnl', 'daypnlRecord', 'intraday', 'reset'], description: 'buy 买入 / sell 卖出 / sentence 一句话下单（如：买入胜宏科技500股价格145.11、卖出胜宏科技500股、清仓胜宏科技）/ setCost 调整持仓成本价 / setCash 修正可用现金（cash 目标值或 adjustment 增量）/ setInitial 修正初始资金（initial 目标值）/ sync 智能对齐实盘（按 holdings 反算补齐买卖流水，先 dryRun:true 预览）/ list 查看持仓 / trades 成交流水 / daypnl 查看每日盈亏记录 / daypnlRecord 记录（覆盖）当日盈亏 / intraday 查看盘中每分钟盈亏采样（9:25–15:00）/ reset 重置模拟仓' },
       text: { type: 'string', description: 'sentence 必填：一句话指令，如「买入胜宏科技500股价格145.11」「卖出胜宏科技500股价格145.11」「清仓胜宏科技」' },
       symbol: { type: 'string', description: '6 位 A股代码（buy/sell/setCost 必填）' },
       shares: { type: 'integer', description: '股数（buy/sell 必填，正整数）' },
@@ -934,18 +942,18 @@ export function apply(ctx) {
       keepPositions: { type: 'boolean', description: 'reset 时是否保留现有持仓（默认 false 清空）' },
       holdings: { type: 'array', items: { type: 'object', additionalProperties: true, properties: { symbol: { type: 'string' }, shares: { type: 'number' }, costPrice: { type: 'number' }, realizedPnl: { type: 'number' }, name: { type: 'string' } } }, description: 'sync 必填：目标持仓快照数组 [{symbol,shares,costPrice,realizedPnl?}, ...]；shares=0 表示已清仓，realizedPnl 为截图累计盈亏（用于反推卖价）' },
       dryRun: { type: 'boolean', description: 'sync 时 true 只返回反算计划不落盘（默认 false 直接执行）' },
-      target: { type: 'number', description: 'setRealized 已兑现目标值（正/负；内部换算为修正增量，不改流水/现金/成本）' },
-      adjustment: { type: 'number', description: 'setRealized 修正增量（在流水重放结果上加减，正/负）' },
-      clear: { type: 'boolean', description: 'setRealized 时 true 清除手动修正，已兑现回到纯流水重放' },
+      cash: { type: 'number', description: 'setCash 现金目标值（≥0；直接覆盖当前可用现金，不改流水/持仓/初始资金）' },
+      initial: { type: 'number', description: 'setInitial 初始资金目标值（正数；默认 1710000，已兑现 = 初始资金 − 总资产 随之重算）' },
+      adjustment: { type: 'number', description: 'setCash 可选：在当前现金基础上的增量（正/负），与 cash 二选一' },
     },
     output: {
       schema: { type: 'json' },
       render: (_a, v) => [{
         type: 'text',
-        text: v.realizedAdjusted || v.cleared ? renderRealizedAdjusted(v) : (v.costAdjusted ? renderCostAdjusted(v) : (v.side ? renderTradeFill(v) : (v.source ? renderDayRecord(v) : (Array.isArray(v.plans) ? renderPortfolioSync(v) : (v.max !== undefined && Array.isArray(v.items) ? renderIntraday(v) : (v.today && Array.isArray(v.items) ? renderDayPnlList(v) : (Array.isArray(v.items) && v.items[0]?.side ? renderTrades(v) : renderPortfolio(v)))))))),
+        text: v.cashAdjusted || v.initialAdjusted ? renderAccountAdjusted(v) : (v.costAdjusted ? renderCostAdjusted(v) : (v.side ? renderTradeFill(v) : (v.source ? renderDayRecord(v) : (Array.isArray(v.plans) ? renderPortfolioSync(v) : (v.max !== undefined && Array.isArray(v.items) ? renderIntraday(v) : (v.today && Array.isArray(v.items) ? renderDayPnlList(v) : (Array.isArray(v.items) && v.items[0]?.side ? renderTrades(v) : renderPortfolio(v)))))))),
       }],
     },
-    execute: ({ action, text, symbol, shares, price, costPrice, date, keepPositions, holdings, dryRun, target, adjustment, clear }) => runOp(`portfolio.${action}`, { text, symbol, shares, price, costPrice, date, keepPositions, holdings, dryRun, target, adjustment, clear }, tables),
+    execute: ({ action, text, symbol, shares, price, costPrice, date, keepPositions, holdings, dryRun, cash, initial, adjustment }) => runOp(`portfolio.${action}`, { text, symbol, shares, price, costPrice, date, keepPositions, holdings, dryRun, cash, initial, adjustment }, tables),
     presentCall: (a) => ({ card: 'generic', title: '模拟仓', rawInput: a }),
   }));
 
