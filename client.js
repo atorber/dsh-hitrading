@@ -2102,6 +2102,7 @@ window.__ModuleLoader__.load({
           notifyOk(`${sideCn}成交：${r.name || si.symbol} ${r.price}×${r.shares}，可用现金 ${fmt(r.cash)}${r.negativeCash ? '（现金已转负，模拟盘不限制）' : ''}`);
         } catch (e) { notifyError(e.message); } finally { setBusy(null); }
       };
+      const tv = data.value?.totalValue; // 占比列用（声明提前，避免列回调引用 TDZ）
       const columns = [
         { label: '代码', render: (r) => h('span', { style: { fontWeight: 600 } }, r.symbol) },
         { label: '名称', key: 'name' },
@@ -2112,6 +2113,8 @@ window.__ModuleLoader__.load({
         { label: '当日盈亏', headerTitle: '按成交订单分段计算：昨日持仓×(现价−昨收) + 今日买入×(现价−买入价) + 今日卖出×(卖价−昨收)', render: (r) => (r.dayPnl == null ? '-' : `${r.dayPnl >= 0 ? '+' : ''}${fmt(r.dayPnl)}`), className: (r) => (r.dayPnl == null ? '' : r.dayPnl >= 0 ? 'htx-up' : 'htx-down'), align: 'right', sortable: true, sortValue: (r) => (r.dayPnl ?? null),
           cellTitle: (r) => (r.dayBought || r.daySold ? `今日成交：买 ${r.dayBought || 0} 股${r.dayAvgBuy != null ? ` @ ${r.dayAvgBuy}` : ''}，卖 ${r.daySold || 0} 股${r.dayAvgSell != null ? ` @ ${r.dayAvgSell}` : ''}；当日盈亏已按成交价分段计算` : null) },
         { label: '市值', key: 'marketValue', align: 'right' },
+        { label: '持仓成本', headerTitle: '成本金额 = 成本价 × 股数（摊薄口径）', render: (r) => ((r.shares > 0 && r.costPrice != null) ? fmt(+(r.costPrice * r.shares).toFixed(2)) : '-'), align: 'right', sortable: true, sortValue: (r) => ((r.shares > 0 && r.costPrice != null) ? +(r.costPrice * r.shares).toFixed(2) : null) },
+        { label: '占比', headerTitle: '市值 ÷ 持仓总市值 ×100%', render: (r) => ((r.shares > 0 && r.marketValue != null && tv > 0) ? `${+((r.marketValue / tv) * 100).toFixed(1)}%` : '-'), align: 'right' },
         { label: '盈亏', headerTitle: '持仓累计盈亏 =（现价 − 成本价）× 股数；已清仓行 = 该持仓周期累计已实现盈亏（累计卖出 − 累计买入）', cellTitle: (r) => (!(r.shares > 0) && r.closedAt ? '已清仓：保留该持仓周期的累计已实现盈亏（累计卖出金额 − 累计买入金额），持股数与市值已置空' : null), render: (r) => `${fmt(r.pnl)} (${fmt(r.pnlPct)}%)`, className: (r) => (r.pnl >= 0 ? 'htx-up' : 'htx-down'), align: 'right' },
         { label: '', render: (r) => h('span', { className: 'htx-rowBtns' },
             h('button', {
@@ -2154,6 +2157,17 @@ window.__ModuleLoader__.load({
         className: 'htx-btn htx-btnSm ' + (side === 'buy' ? 'htx-btnPrimary' : 'htx-btnDanger'),
         disabled: busy != null, onClick: () => trade(side),
       }, busy === side ? '委托中…' : label);
+      // 已了结持仓表列：每个清仓周期一行（累计买入/卖出/盈亏/盈亏% 均由流水重放得出）
+      const clearedColumns = [
+        { label: '代码', render: (r) => h('span', { style: { fontWeight: 600 } }, r.symbol) },
+        { label: '名称', key: 'name' },
+        { label: '清仓日期', render: (r) => (r.closedAt ? bjStamp(r.closedAt, 16, 5) : '-') },
+        { label: '持有天数', align: 'right', render: (r) => (r.heldDays != null ? `${r.heldDays} 天` : '-') },
+        { label: '累计买入', key: 'buySum', align: 'right' },
+        { label: '累计卖出', key: 'sellSum', align: 'right' },
+        { label: '盈亏', align: 'right', render: (r) => h('span', { className: r.realized >= 0 ? 'htx-up' : 'htx-down', style: { fontWeight: 600 } }, `${r.realized >= 0 ? '+' : ''}${fmt(r.realized)}`) },
+        { label: '盈亏%', align: 'right', render: (r) => (r.buySum ? `${r.realized >= 0 ? '+' : ''}${+((r.realized / r.buySum) * 100).toFixed(2)}%` : '-') },
+      ];
       return h('div', null,
         h('div', { className: 'htx-toolbar' },
           h(Field, { label: '代码' }, h('input', { className: 'htx-input', style: { width: 110 }, placeholder: '600519', value: form.symbol, onChange: set('symbol') })),
@@ -2197,13 +2211,21 @@ window.__ModuleLoader__.load({
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel' }, '总资产'), h('p', { className: 'htx-metricValue' }, fmt(assets))),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '模拟盘买入不校验现金，可为负数（负债状态）' }, '可用现金'), h('p', { className: 'htx-metricValue ' + (cashV < 0 ? 'htx-down' : '') }, cashV == null ? '-' : `${cashV < 0 ? '−' : ''}${fmt(Math.abs(cashV))}`)),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '账户口径：当前总资产 − 上一交易日收盘总资产（成交只在现金↔市值间划转，清仓不丢已实现盈亏）\n逐持仓行内当日盈亏按（现价−昨收/买入价/卖出价）分段，二者差额为今日已了结持仓的盈亏' }, '当日盈亏', h('span', { style: { fontWeight: 400, opacity: .65, marginLeft: 4 } }, '（账户口径）')), h('p', { className: 'htx-metricValue ' + (tdp >= 0 ? 'htx-up' : 'htx-down') }, tdp == null ? '-' : `${tdp >= 0 ? '+' : ''}${fmt(tdp)}`), dayPnlSettled != null && dayPnlSettled !== 0 && h('p', { className: 'htx-metricLabel', style: { marginTop: 2, fontWeight: 400 }, title: '今日已了结（清仓/日内往返）持仓的当日盈亏，保留在现金里；逐持仓行只显示在持股票' }, `已了结 ${dayPnlSettled >= 0 ? '+' : ''}${fmt(dayPnlSettled)}`)),
-          h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: `累计净盈亏 = 总资产 − 初始资金（含清仓兑现与持仓浮盈，恒等口径）\n持仓浮盈(摊薄口径) ${tp == null ? '-' : `${tp >= 0 ? '+' : ''}${fmt(tp)}`} · 已兑现 ${realizedPnl == null ? '-' : `${realizedPnl >= 0 ? '+' : ''}${fmt(realizedPnl)}`}` }, '累计盈亏', h('span', { style: { fontWeight: 400, opacity: .65, marginLeft: 4 } }, '（净·恒等）')), h('p', { className: 'htx-metricValue ' + (netPnl != null && netPnl >= 0 ? 'htx-up' : netPnl != null ? 'htx-down' : '') }, netPnl == null ? '-' : `${netPnl >= 0 ? '+' : ''}${fmt(netPnl)}`), netPnl != null && h('p', { className: 'htx-metricLabel', style: { marginTop: 2, fontWeight: 400 } }, `浮盈 ${floatAdj == null ? '-' : `${floatAdj >= 0 ? '+' : ''}${fmt(floatAdj)}`} · 已兑现 ${realizedPnl == null ? '-' : `${realizedPnl >= 0 ? '+' : ''}${fmt(realizedPnl)}`}`)),
+          h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: `累计净盈亏 = 总资产 − 初始资金（含清仓兑现与持仓浮盈，恒等口径）\n= 持仓浮盈(摊薄口径) ${tp == null ? '-' : `${tp >= 0 ? '+' : ''}${fmt(tp)}`} + 已兑现 ${realizedPnl == null ? '-' : `${realizedPnl >= 0 ? '+' : ''}${fmt(realizedPnl)}`}` }, '累计盈亏', h('span', { style: { fontWeight: 400, opacity: .65, marginLeft: 4 } }, '（净·恒等）')), h('p', { className: 'htx-metricValue ' + (netPnl != null && netPnl >= 0 ? 'htx-up' : netPnl != null ? 'htx-down' : '') }, netPnl == null ? '-' : `${netPnl >= 0 ? '+' : ''}${fmt(netPnl)}`)),
+          h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '持仓浮盈（摊薄口径）= 累计净盈亏 − 已兑现，含摊入持仓成本的已实现部分' }, '持仓浮盈'), h('p', { className: 'htx-metricValue ' + (floatAdj != null && floatAdj >= 0 ? 'htx-up' : floatAdj != null ? 'htx-down' : '') }, floatAdj == null ? '-' : `${floatAdj >= 0 ? '+' : ''}${fmt(floatAdj)}`)),
+          h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '成交流水重放累计的卖出已实现盈亏，跨清仓周期累计（清仓记录见下方「已了结持仓」）' }, '已兑现'), h('p', { className: 'htx-metricValue ' + (realizedPnl != null && realizedPnl >= 0 ? 'htx-up' : realizedPnl != null ? 'htx-down' : '') }, realizedPnl == null ? '-' : `${realizedPnl >= 0 ? '+' : ''}${fmt(realizedPnl)}`)),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel' }, '持仓数'), h('p', { className: 'htx-metricValue' }, String(items.filter((r) => (r.shares || 0) > 0).length)))) : null,
         // 数据优先：已有数据就一直显示表格，静默刷新只换数据
         data.value == null
           ? (data.error ? h(ErrorBox, { error: data.error }) : h(Spinner))
           : !items.length ? h(Empty, { text: '模拟仓为空', hint: '在上方输入代码与股数，点击「买入」即可建仓（成交价留空按实时现价）' })
           : h(DataTable, { columns, rows: displayRows, getKey: (r) => r.symbol, sort, onSortChange }),
+        // 已了结持仓（清仓记录）：从成交流水重放的完整持仓周期，清仓后的盈亏去向一目了然
+        Array.isArray(data.value?.clearedHistory) && data.value.clearedHistory.length
+          ? h('div', { style: { marginTop: 14 } },
+              h('p', { className: 'htx-metricLabel', style: { marginBottom: 6 } }, `已了结持仓（${data.value.clearedHistory.length} 个持仓周期，最近在前）`),
+              h(DataTable, { columns: clearedColumns, rows: data.value.clearedHistory, getKey: (r) => `${r.symbol}@${r.closedAt}` }))
+          : null,
         // 当日盘中盈亏趋势图：9:25 起每分钟自动采样；≥2 个点才出图
         (() => {
           const iv = intraday.value;

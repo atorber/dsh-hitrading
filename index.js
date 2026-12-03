@@ -332,7 +332,19 @@ function renderPortfolio(v) {
     { label: '市值', render: (r) => r.marketValue },
     { label: '累计盈亏', render: (r) => r.pnl }, { label: '累计盈亏%', render: (r) => r.pnlPct },
   ], '模拟仓为空。可先 buy 买入建仓。');
-  return head + body + (notes.length ? `\n${notes.join('\n')}` : '');
+  // 已了结持仓（清仓记录）：从成交流水重放的完整持仓周期，清仓后盈亏去向一目了然
+  const cleared = Array.isArray(v.clearedHistory) ? v.clearedHistory : [];
+  const clearedBody = cleared.length
+    ? '\n' + renderList({ items: cleared }, `已了结持仓（${cleared.length} 个持仓周期，最近在前）`, [
+      { label: '代码', render: (r) => r.symbol }, { label: '名称', render: (r) => r.name },
+      { label: '清仓日期', render: (r) => (r.closedAt ? bjStamp(r.closedAt, 16, 5) : '-') },
+      { label: '持有天数', render: (r) => (r.heldDays != null ? `${r.heldDays} 天` : '-') },
+      { label: '累计买入', render: (r) => r.buySum }, { label: '累计卖出', render: (r) => r.sellSum },
+      { label: '盈亏', render: (r) => (r.realized >= 0 ? `+${r.realized}` : `${r.realized}`) },
+      { label: '盈亏%', render: (r) => (r.buySum ? `${r.realized >= 0 ? '+' : ''}${+((r.realized / r.buySum) * 100).toFixed(2)}%` : '-') },
+    ], '')
+    : '';
+  return head + body + clearedBody + (notes.length ? `\n${notes.join('\n')}` : '');
 }
 
 function renderTrades(v) {
