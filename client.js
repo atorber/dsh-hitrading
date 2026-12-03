@@ -2133,8 +2133,10 @@ window.__ModuleLoader__.load({
       const items = data.value?.items || [];
       const netPnl = data.value?.netPnl;
       const realizedPnl = data.value?.realizedPnl;
-      const openPnl = data.value?.openPnl;          // 展示口径：倒挤恒等（= 净盈亏 − 已兑现）
-      const openPnlAnchor = data.value?.openPnlAnchor; // 锚成本逐行口径，仅 tooltip 对账参考
+      const openPnl = data.value?.openPnl;          // 持仓浮盈：锚成本口径（实时价 − 成本价）×股数
+      const realizedAdjustment = data.value?.realizedAdjustment; // 已兑现的手动修正增量
+      const assetsGap = data.value?.assetsGap;      // 存量口径与恒等口径的差额（对账用）
+      const pnlFromAssets = data.value?.pnlFromAssets;
       const quotesReliable = data.value?.quotesReliable !== false;
       const tdp = data.value?.totalDayPnl;
       const dayPnlSettled = data.value?.dayPnlSettled;
@@ -2215,9 +2217,9 @@ window.__ModuleLoader__.load({
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: quotesReliable ? '持仓市值 = Σ(现价 × 股数)，行情驱动；与可用现金相加 = 总资产' : '行情不可用：无法计算持仓市值' }, '持仓市值'), h('p', { className: 'htx-metricValue' }, totalValue == null ? '—' : fmt(totalValue))),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '模拟盘买入不校验现金，可为负数（负债状态）' }, '可用现金'), h('p', { className: 'htx-metricValue ' + (cashV < 0 ? 'htx-down' : '') }, cashV == null ? '-' : `${cashV < 0 ? '−' : ''}${fmt(Math.abs(cashV))}`)),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '账户口径：当前总资产 − 上一交易日收盘总资产（成交只在现金↔市值间划转，清仓不丢已实现盈亏）\n逐持仓行内当日盈亏按（现价−昨收/买入价/卖出价）分段，二者差额为今日已了结持仓的盈亏' }, '当日盈亏', h('span', { style: { fontWeight: 400, opacity: .65, marginLeft: 4 } }, '（账户口径）')), h('p', { className: 'htx-metricValue ' + (tdp >= 0 ? 'htx-up' : tdp != null ? 'htx-down' : '') }, tdp == null ? '—' : `${tdp >= 0 ? '+' : ''}${fmt(tdp)}`), dayPnlSettled != null && dayPnlSettled !== 0 && h('p', { className: 'htx-metricLabel', style: { marginTop: 2, fontWeight: 400 }, title: '今日已了结（清仓/日内往返）持仓的当日盈亏，保留在现金里；逐持仓行只显示在持股票' }, `已了结 ${dayPnlSettled >= 0 ? '+' : ''}${fmt(dayPnlSettled)}`)),
-          h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '累计净盈亏 = 总资产 − 初始资金（恒等口径）\n严格满足：累计盈亏 = 已兑现 + 持仓浮盈' }, '累计盈亏', h('span', { style: { fontWeight: 400, opacity: .65, marginLeft: 4 } }, '（恒等）')), h('p', { className: 'htx-metricValue ' + (netPnl != null && netPnl >= 0 ? 'htx-up' : netPnl != null ? 'htx-down' : '') }, netPnl == null ? '—' : `${netPnl >= 0 ? '+' : ''}${fmt(netPnl)}`)),
-          h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: `持仓浮盈 = 累计净盈亏 − 已兑现（倒挤口径，与已兑现相加严格 = 净盈亏）\n持仓表逐行锚成本口径 Σ(现价−成本价)×股数 = ${openPnlAnchor == null ? '—' : `${openPnlAnchor >= 0 ? '+' : ''}${fmt(openPnlAnchor)}`}，与倒挤口径的差额来自手动改成本 + 摊薄重复计入 + 现金楔子` }, '持仓浮盈', h('span', { style: { fontWeight: 400, opacity: .65, marginLeft: 4 } }, '（倒挤）')), h('p', { className: 'htx-metricValue ' + (openPnl != null && openPnl >= 0 ? 'htx-up' : openPnl != null ? 'htx-down' : '') }, openPnl == null ? '—' : `${openPnl >= 0 ? '+' : ''}${fmt(openPnl)}`)),
-          h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '成交流水重放累计的卖出已实现盈亏，跨清仓周期累计（清仓记录见下方「已了结持仓」）' }, '已兑现'), h('p', { className: 'htx-metricValue ' + (realizedPnl != null && realizedPnl >= 0 ? 'htx-up' : realizedPnl != null ? 'htx-down' : '') }, realizedPnl == null ? '-' : `${realizedPnl >= 0 ? '+' : ''}${fmt(realizedPnl)}`)),
+          h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '累计盈亏 = 已兑现 + 持仓浮盈（恒等口径）\n已兑现来自成交流水重放并可手动修正，持仓浮盈按（实时价−成本价）×股数实时计算' }, '累计盈亏', h('span', { style: { fontWeight: 400, opacity: .65, marginLeft: 4 } }, '（恒等）')), h('p', { className: 'htx-metricValue ' + (netPnl != null && netPnl >= 0 ? 'htx-up' : netPnl != null ? 'htx-down' : '') }, netPnl == null ? '—' : `${netPnl >= 0 ? '+' : ''}${fmt(netPnl)}`), assetsGap != null && Math.abs(assetsGap) >= 0.01 && h('p', { className: 'htx-metricLabel', style: { marginTop: 2, fontWeight: 400 }, title: '存量口径 = 总资产 − 初始资金，反映账户资产实际变化\n差额来自现金未随手动修正/迁移同步（如已兑现手动修正、外部账户迁入），不影响上面恒等口径' }, `存量口径 ${pnlFromAssets >= 0 ? '+' : ''}${fmt(pnlFromAssets)}（差 ${assetsGap >= 0 ? '+' : ''}${fmt(assetsGap)}）`)),
+          h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '持仓浮盈 = Σ(实时价 − 持仓成本价) × 股数，实时行情驱动\n仅统计当前在持股票；成本价为摊薄成本，可用 setCost 手动调整' }, '持仓浮盈'), h('p', { className: 'htx-metricValue ' + (openPnl != null && openPnl >= 0 ? 'htx-up' : openPnl != null ? 'htx-down' : '') }, openPnl == null ? '—' : `${openPnl >= 0 ? '+' : ''}${fmt(openPnl)}`)),
+          h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: `已兑现 = 成交流水重放（跨清仓周期累计）${realizedAdjustment ? ` + 手动修正 ${realizedAdjustment >= 0 ? '+' : ''}${fmt(realizedAdjustment)}` : ''}\n清仓记录见下方「已了结持仓」；支持手动修正以对齐实盘` }, '已兑现'), h('p', { className: 'htx-metricValue ' + (realizedPnl != null && realizedPnl >= 0 ? 'htx-up' : realizedPnl != null ? 'htx-down' : '') }, realizedPnl == null ? '-' : `${realizedPnl >= 0 ? '+' : ''}${fmt(realizedPnl)}`), realizedAdjustment ? h('p', { className: 'htx-metricLabel', style: { marginTop: 2, fontWeight: 400, opacity: .75 }, title: '已兑现中含手动修正部分，可用 setRealized clear:true 清除' }, `含修正 ${realizedAdjustment >= 0 ? '+' : ''}${fmt(realizedAdjustment)}`) : null),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel' }, '持仓数'), h('p', { className: 'htx-metricValue' }, String(items.filter((r) => (r.shares || 0) > 0).length)))) : null,
         // 数据优先：已有数据就一直显示表格，静默刷新只换数据
         data.value == null
@@ -3428,9 +3430,10 @@ POST /api
         "dayBought": 100, "dayAvgBuy": 11.5, "daySold": 0, "dayAvgSell": null
       }
     ],
-    "totalPnl": 31, "openPnl": 1181, "openPnlAnchor": 31, "totalValue": 1181, "totalDayPnl": 31, "dayPnlSettled": 0,
+    "totalPnl": 31, "openPnl": 31, "openPnlAnchor": 31, "totalValue": 1181, "totalDayPnl": 31, "dayPnlSettled": 0,
     "cash": 1710000, "initialCash": 1710000, "totalAssets": 1711181,
-    "realizedPnl": 0, "netPnl": 1181, "floatAdj": 1181, "quotesOk": true, "quotesReliable": true, "clearedHistory": []
+    "realizedPnl": 0, "realizedReplay": 0, "realizedAdjustment": 0, "netPnl": 31, "pnlFromAssets": 1181, "assetsGap": 1150,
+    "floatAdj": 31, "quotesOk": true, "quotesReliable": true, "clearedHistory": []
   }
 }
 
