@@ -356,9 +356,14 @@ function renderPortfolio(v) {
     { label: '市值', render: (r) => r.marketValue },
     { label: '累计盈亏', render: (r) => r.pnl }, { label: '累计盈亏%', render: (r) => r.pnlPct },
   ], '模拟仓为空。可先 buy 买入建仓。');
-  // 已了结持仓（清仓记录）：从成交流水重放的完整持仓周期，清仓后盈亏去向一目了然
+  // 已了结持仓（清仓记录）：与「成交流水」「每日盈亏」同级，默认折叠不打印明细，
+  //   仅在概要里点出数量并提示展开方式（页面「已了结持仓」按钮 / portfolio.list 的 clearedHistory）。
   const cleared = Array.isArray(v.clearedHistory) ? v.clearedHistory : [];
-  const clearedBody = cleared.length
+  if (cleared.length && !v.includeCleared) {
+    const sumRealized = cleared.reduce((s, r) => s + (Number(r.realized) || 0), 0);
+    notes.push(`另有 ${cleared.length} 个已了结持仓周期（跨清仓周期累计已实现 ${sumRealized >= 0 ? '+' : ''}${+sumRealized.toFixed(2)}），默认折叠：页面点「已了结持仓」按钮展开，或传 includeCleared:true 查看明细。`);
+  }
+  const clearedDetail = v.includeCleared && cleared.length
     ? '\n' + renderList({ items: cleared }, `已了结持仓（${cleared.length} 个持仓周期，最近在前）`, [
       { label: '代码', render: (r) => r.symbol }, { label: '名称', render: (r) => r.name },
       { label: '清仓日期', render: (r) => (r.closedAt ? bjStamp(r.closedAt, 16, 5) : '-') },
@@ -368,7 +373,7 @@ function renderPortfolio(v) {
       { label: '盈亏%', render: (r) => (r.buySum ? `${r.realized >= 0 ? '+' : ''}${+((r.realized / r.buySum) * 100).toFixed(2)}%` : '-') },
     ], '')
     : '';
-  return head + body + clearedBody + (notes.length ? `\n${notes.join('\n')}` : '');
+  return head + body + clearedDetail + (notes.length ? `\n${notes.join('\n')}` : '');
 }
 
 function renderTrades(v) {
@@ -945,6 +950,7 @@ export function apply(ctx) {
       cash: { type: 'number', description: 'setCash 现金目标值（≥0；直接覆盖当前可用现金，不改流水/持仓/初始资金）' },
       initial: { type: 'number', description: 'setInitial 初始资金目标值（正数；默认 1710000，已兑现 = 总资产 + 持仓浮盈 − 初始资金 随之重算）' },
       adjustment: { type: 'number', description: 'setCash 可选：在当前现金基础上的增量（正/负），与 cash 二选一' },
+      includeCleared: { type: 'boolean', description: 'list 时是否在文本输出里展开「已了结持仓」明细（默认 false 仅给概要计数与合计盈亏；页面另有「已了结持仓」按钮）' },
     },
     output: {
       schema: { type: 'json' },
@@ -953,7 +959,7 @@ export function apply(ctx) {
         text: v.cashAdjusted || v.initialAdjusted ? renderAccountAdjusted(v) : (v.costAdjusted ? renderCostAdjusted(v) : (v.side ? renderTradeFill(v) : (v.source ? renderDayRecord(v) : (Array.isArray(v.plans) ? renderPortfolioSync(v) : (v.max !== undefined && Array.isArray(v.items) ? renderIntraday(v) : (v.today && Array.isArray(v.items) ? renderDayPnlList(v) : (Array.isArray(v.items) && v.items[0]?.side ? renderTrades(v) : renderPortfolio(v)))))))),
       }],
     },
-    execute: ({ action, text, symbol, shares, price, costPrice, date, keepPositions, holdings, dryRun, cash, initial, adjustment }) => runOp(`portfolio.${action}`, { text, symbol, shares, price, costPrice, date, keepPositions, holdings, dryRun, cash, initial, adjustment }, tables),
+    execute: ({ action, text, symbol, shares, price, costPrice, date, keepPositions, holdings, dryRun, cash, initial, adjustment, includeCleared }) => runOp(`portfolio.${action}`, { text, symbol, shares, price, costPrice, date, keepPositions, holdings, dryRun, cash, initial, adjustment, includeCleared }, tables),
     presentCall: (a) => ({ card: 'generic', title: '模拟仓', rawInput: a }),
   }));
 

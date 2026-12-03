@@ -2030,6 +2030,7 @@ window.__ModuleLoader__.load({
       const [sort, setSort] = useState({ key: null, dir: null });
       const [showTrades, setShowTrades] = useState(false);
       const [showDaily, setShowDaily] = useState(false);
+      const [showCleared, setShowCleared] = useState(false); // 已了结持仓（清仓周期）默认隐藏，与流水/每日盈亏同排切换
       const [intent, setIntent] = useState(null); // { side:'buy'|'sell'|'cost', symbol, name } 行内按钮预填的意图
       const [costVal, setCostVal] = useState('');
       const [sentVal, setSentVal] = useState('');
@@ -2206,6 +2207,13 @@ window.__ModuleLoader__.load({
         h('div', { className: 'htx-row', style: { marginTop: -6, marginBottom: 10 } },
           h('button', { className: 'htx-btn htx-btnSm', 'aria-pressed': showTrades, onClick: () => setShowTrades((v) => !v) }, showTrades ? '隐藏流水' : '成交流水'),
           h('button', { className: 'htx-btn htx-btnSm', 'aria-pressed': showDaily, onClick: () => setShowDaily((v) => !v) }, showDaily ? '隐藏每日盈亏' : '每日盈亏'),
+          (data.value?.clearedHistory?.length || 0) > 0
+            ? h('button', {
+                className: 'htx-btn htx-btnSm', 'aria-pressed': showCleared,
+                title: '按成交流水重放出的已清仓持仓周期：累计买入/卖出/盈亏/持有天数；与「成交流水」「每日盈亏」同源对齐',
+                onClick: () => setShowCleared((v) => !v),
+              }, showCleared ? '隐藏已了结' : `已了结持仓 ${data.value.clearedHistory.length}`)
+            : null,
           h('button', { className: 'htx-btn htx-btnSm htx-btnDanger', disabled: busy != null, onClick: resetSim }, busy === 'reset' ? '重置中…' : '重置模拟仓'),
           h('span', { className: 'htx-meta' }, '模拟盘仅本地记账：买卖按实时现价成交（可指定价格），不接券商、不构成投资建议')),
         items.length && !quotesReliable ? h('p', { className: 'htx-meta', style: { color: 'var(--htx-warn, #d89614)', marginBottom: 8 } }, '⚠ 行情数据不可用或持仓缺价：市值/总资产/盈亏指标暂不可用（不以 0 估值），请稍后刷新重试') : null,
@@ -2223,10 +2231,12 @@ window.__ModuleLoader__.load({
           ? (data.error ? h(ErrorBox, { error: data.error }) : h(Spinner))
           : !items.length ? h(Empty, { text: '模拟仓为空', hint: '在上方输入代码与股数，点击「买入」即可建仓（成交价留空按实时现价）' })
           : h(DataTable, { columns, rows: displayRows, getKey: (r) => r.symbol, sort, onSortChange }),
-        // 已了结持仓（清仓记录）：从成交流水重放的完整持仓周期，清仓后的盈亏去向一目了然
-        Array.isArray(data.value?.clearedHistory) && data.value.clearedHistory.length
+        // 已了结持仓（清仓记录）：从成交流水重放的完整持仓周期。默认隐藏，点上方「已了结持仓」按钮展开
+        showCleared && Array.isArray(data.value?.clearedHistory) && data.value.clearedHistory.length
           ? h('div', { style: { marginTop: 14 } },
-              h('p', { className: 'htx-metricLabel', style: { marginBottom: 6 } }, `已了结持仓（${data.value.clearedHistory.length} 个持仓周期，最近在前）`),
+              h('div', { className: 'htx-row', style: { marginBottom: 6 } },
+                h('p', { className: 'htx-metricLabel', style: { marginBottom: 0 } }, `已了结持仓（${data.value.clearedHistory.length} 个持仓周期，最近在前）`),
+                h('span', { className: 'htx-meta' }, '＝ 成交流水重放：累计买入 − 累计卖出 即该周期已实现盈亏，与「成交流水」「每日盈亏」同源')),
               h(DataTable, { columns: clearedColumns, rows: data.value.clearedHistory, getKey: (r) => `${r.symbol}@${r.closedAt}` }))
           : null,
         // 当日盘中盈亏趋势图：9:25 起每分钟自动采样；≥2 个点才出图
