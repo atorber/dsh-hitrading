@@ -2213,7 +2213,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: quotesReliable ? '总资产 = 可用现金 + 持仓市值' : '行情不可用：无法计算总资产' }, '总资产'), h('p', { className: 'htx-metricValue' }, assets == null ? '—' : fmt(assets))),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: quotesReliable ? '持仓市值 = Σ(现价 × 股数)，行情驱动；与可用现金相加 = 总资产' : '行情不可用：无法计算持仓市值' }, '持仓市值'), h('p', { className: 'htx-metricValue' }, totalValue == null ? '—' : fmt(totalValue))),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '模拟盘买入不校验现金，可为负数（负债状态）' }, '可用现金'), h('p', { className: 'htx-metricValue ' + (cashV < 0 ? 'htx-down' : '') }, cashV == null ? '-' : `${cashV < 0 ? '−' : ''}${fmt(Math.abs(cashV))}`)),
-          h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '账户口径：当前总资产 − 上一交易日收盘总资产（成交只在现金↔市值间划转，清仓不丢已实现盈亏）\n逐持仓行内当日盈亏按（现价−昨收/买入价/卖出价）分段，二者差额为今日已了结持仓的盈亏' }, '当日盈亏', h('span', { style: { fontWeight: 400, opacity: .65, marginLeft: 4 } }, '（账户口径）')), h('p', { className: 'htx-metricValue ' + (tdp >= 0 ? 'htx-up' : tdp != null ? 'htx-down' : '') }, tdp == null ? '—' : `${tdp >= 0 ? '+' : ''}${fmt(tdp)}`), dayPnlSettled != null && dayPnlSettled !== 0 && h('p', { className: 'htx-metricLabel', style: { marginTop: 2, fontWeight: 400 }, title: '今日已了结（清仓/日内往返）持仓的当日盈亏，保留在现金里；逐持仓行只显示在持股票' }, `已了结 ${dayPnlSettled >= 0 ? '+' : ''}${fmt(dayPnlSettled)}`)),
+          h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '逐持仓口径：各持仓行当日盈亏之和\n＝ 昨日持仓×(现价−昨收) + 今日买入×(现价−买入价) + 今日卖出×(卖价−昨收) + 今日卖今买×(卖价−买入价)\n只由股数、当日成交与昨收/现价决定，与现金修正无关；清仓后其盈亏仍在当日清仓行内计入' }, '当日盈亏', h('span', { style: { fontWeight: 400, opacity: .65, marginLeft: 4 } }, '（逐持仓）')), h('p', { className: 'htx-metricValue ' + (tdp >= 0 ? 'htx-up' : tdp != null ? 'htx-down' : '') }, tdp == null ? '—' : `${tdp >= 0 ? '+' : ''}${fmt(tdp)}`), dayPnlSettled != null && dayPnlSettled !== 0 && h('p', { className: 'htx-metricLabel', style: { marginTop: 2, fontWeight: 400 } }, `已了结 ${dayPnlSettled >= 0 ? '+' : ''}${fmt(dayPnlSettled)}`)),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '累计盈亏 = 总资产 − 初始资金（唯一恒等口径）\n总资产 = 可用现金 + 持仓市值；现金可直接修正，持仓市值按行情计算' }, '累计盈亏'), h('p', { className: 'htx-metricValue ' + (netPnl != null && netPnl >= 0 ? 'htx-up' : netPnl != null ? 'htx-down' : '') }, netPnl == null ? '—' : `${netPnl >= 0 ? '+' : ''}${fmt(netPnl)}`), null),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '持仓浮盈 = Σ(实时价 − 持仓成本价) × 股数，实时行情驱动\n仅统计当前在持股票；成本价为摊薄成本，可用 setCost 手动调整' }, '持仓浮盈'), h('p', { className: 'htx-metricValue ' + (openPnl != null && openPnl >= 0 ? 'htx-up' : openPnl != null ? 'htx-down' : '') }, openPnl == null ? '—' : `${openPnl >= 0 ? '+' : ''}${fmt(openPnl)}`)),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '已兑现 = 总资产 + 持仓浮盈 − 初始资金（已实现部分，派生值，随资产自动变化，不能直接修正）\n正数 = 盈利，负数 = 亏损\n如需修正，请直接修正「可用现金」（setCash）或「初始资金」（setInitial）\n清仓记录见下方「已了结持仓」' }, '已兑现'), h('p', { className: 'htx-metricValue ' + (realizedPnl != null && realizedPnl >= 0 ? 'htx-up' : realizedPnl != null ? 'htx-down' : '') }, realizedPnl == null ? '-' : `${realizedPnl >= 0 ? '+' : ''}${fmt(realizedPnl)}`), null),
@@ -3463,9 +3463,9 @@ POST /api
 // 成本价按摊薄成本：每笔成交后重算 =（累计买入金额 − 累计卖出金额）/ 当前股数（卖出盈利摊低、亏损摊高）。
 // dayPnl 按成交订单分段：昨日持仓×(现价−昨收) + 今日买入×(现价−买入价) + 今日卖出×(卖价−昨收)；
 // 当日有成交的 item 额外带 dayBought/daySold/dayAvgBuy/dayAvgSell。
-// totalDayPnl 为账户口径：当前总资产 − 上一交易日收盘总资产（daily 表快照）；
-// 清仓/日内往返不丢已实现盈亏；dayPnlSettled = totalDayPnl − Σitems.dayPnl = 今日已了结持仓的盈亏；
-// 上一交易日无快照或行情不完整时退回逐持仓求和（dayPnlSettled=null）。
+// totalDayPnl 为逐持仓口径：各持仓行当日盈亏（昨收/买入价/卖出价分段）求和；
+// 只由股数、当日成交与昨收/现价决定，与现金修正、总资产无关；清仓行同样计入，故不丢已实现盈亏；
+// dayPnlSettled 为兼容字段（逐持仓口径下已含在 Σ 内，恒为 null）。
 // pnl =（现价 − 成本价）× 股数，为持仓累计盈亏（摊薄口径，含已实现部分）。
 // 当日清仓保留「墓碑行」：shares=0 + closedAt，列表继续显示该股并保留当日盈亏与总盈亏
 // （总盈亏 = 该持仓周期累计已实现 = 累计卖出金额 − 累计买入金额），持股数显示「已清仓」、
@@ -3792,7 +3792,7 @@ curl -X POST http://127.0.0.1:8099/api \\
         ['公告', '个股公告：类型分类（业绩/激励/并购/增减持/分红/融资/治理）、按代码查询、一键加自选'],
         ['微博', '微博监控（本地 Weibo Crawler）：博主筛选、互动数、已提取标记，支持「提取股票」写入自选'],
         ['数据同步', 'S3 备份/恢复：把自选、模拟仓、预警同步到任意 S3 兼容存储（latest + history 版本），支持跨设备恢复与撤销'],
-        ['模拟仓', '带 171 万现金账户的模拟交易：买入/卖出按实时现价成交（可指定价格），成本价按成交订单摊薄重算（支持手动调整），当日盈亏按账户口径计算（总资产−上一交易日收盘，清仓不丢已实现盈亏，逐持仓行按昨收/成交价分段）；盘中 9:25–15:00 每分钟自动采样并实时显示当日盈亏趋势图（标注最高/最低），每日盈亏记录交易日 15:00 后自动落库（可手动记录/覆盖）'],
+        ['模拟仓', '带 171 万现金账户的模拟交易：买入/卖出按实时现价成交（可指定价格），成本价按成交订单摊薄重算（支持手动调整），当日盈亏按逐持仓口径计算（股数+当日成交+昨收/现价分段求和，与现金修正无关，清仓不丢已实现盈亏）；盘中 9:25–15:00 每分钟自动采样并实时显示当日盈亏趋势图（标注最高/最低），每日盈亏记录交易日 15:00 后自动落库（可手动记录/覆盖）'],
         ['选股', '按涨跌幅/成交额/换手/市值排序，叠加市盈率、市值、涨幅、换手区间过滤'],
         ['回测', '双均线/MACD/RSI 策略回测，出权益曲线、收益、回撤、夏普、胜率'],
         ['预警', '设置价格/涨跌幅阈值，交易时段由定时器检查并标记「已触发」'],
