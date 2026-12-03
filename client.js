@@ -2140,6 +2140,7 @@ window.__ModuleLoader__.load({
       const dayPnlSettled = data.value?.dayPnlSettled;
       const cashV = data.value?.cash;
       const assets = data.value?.totalAssets;
+      const totalValue = data.value?.totalValue;
       // 排序三态：desc → asc → 取消（与自选页一致，null 沉底）
       const onSortChange = (key) => setSort((s) => (
         s.key !== key ? { key, dir: 'desc' } : s.dir === 'desc' ? { key, dir: 'asc' } : { key: null, dir: null }
@@ -2210,7 +2211,8 @@ window.__ModuleLoader__.load({
           h('span', { className: 'htx-meta' }, '模拟盘仅本地记账：买卖按实时现价成交（可指定价格），不接券商、不构成投资建议')),
         items.length && !quotesReliable ? h('p', { className: 'htx-meta', style: { color: 'var(--htx-warn, #d89614)', marginBottom: 8 } }, '⚠ 行情数据不可用或持仓缺价：市值/总资产/盈亏指标暂不可用（不以 0 估值），请稍后刷新重试') : null,
         items.length ? h('div', { className: 'htx-metrics' },
-          h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: quotesReliable ? '总资产 = 可用现金 + 持仓市值' : '行情不可用：无法计算持仓市值' }, '总资产'), h('p', { className: 'htx-metricValue' }, assets == null ? '—' : fmt(assets))),
+          h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: quotesReliable ? '总资产 = 可用现金 + 持仓市值' : '行情不可用：无法计算总资产' }, '总资产'), h('p', { className: 'htx-metricValue' }, assets == null ? '—' : fmt(assets))),
+          h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: quotesReliable ? '持仓市值 = Σ(现价 × 股数)，行情驱动；与可用现金相加 = 总资产' : '行情不可用：无法计算持仓市值' }, '持仓市值'), h('p', { className: 'htx-metricValue' }, totalValue == null ? '—' : fmt(totalValue))),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '模拟盘买入不校验现金，可为负数（负债状态）' }, '可用现金'), h('p', { className: 'htx-metricValue ' + (cashV < 0 ? 'htx-down' : '') }, cashV == null ? '-' : `${cashV < 0 ? '−' : ''}${fmt(Math.abs(cashV))}`)),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '账户口径：当前总资产 − 上一交易日收盘总资产（成交只在现金↔市值间划转，清仓不丢已实现盈亏）\n逐持仓行内当日盈亏按（现价−昨收/买入价/卖出价）分段，二者差额为今日已了结持仓的盈亏' }, '当日盈亏', h('span', { style: { fontWeight: 400, opacity: .65, marginLeft: 4 } }, '（账户口径）')), h('p', { className: 'htx-metricValue ' + (tdp >= 0 ? 'htx-up' : tdp != null ? 'htx-down' : '') }, tdp == null ? '—' : `${tdp >= 0 ? '+' : ''}${fmt(tdp)}`), dayPnlSettled != null && dayPnlSettled !== 0 && h('p', { className: 'htx-metricLabel', style: { marginTop: 2, fontWeight: 400 }, title: '今日已了结（清仓/日内往返）持仓的当日盈亏，保留在现金里；逐持仓行只显示在持股票' }, `已了结 ${dayPnlSettled >= 0 ? '+' : ''}${fmt(dayPnlSettled)}`)),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '累计净盈亏 = 总资产 − 初始资金（恒等口径）\n严格满足：累计盈亏 = 已兑现 + 持仓浮盈' }, '累计盈亏', h('span', { style: { fontWeight: 400, opacity: .65, marginLeft: 4 } }, '（恒等）')), h('p', { className: 'htx-metricValue ' + (netPnl != null && netPnl >= 0 ? 'htx-up' : netPnl != null ? 'htx-down' : '') }, netPnl == null ? '—' : `${netPnl >= 0 ? '+' : ''}${fmt(netPnl)}`)),
