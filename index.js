@@ -318,7 +318,7 @@ function renderIntraday(v) {
 
 function renderPortfolio(v) {
   const head = v.cash != null
-    ? `模拟仓 · 可用现金 ${v.cash}，总资产 ${v.totalAssets ?? '-'}（现金+持仓市值 ${v.totalValue}），初始资金 ${v.initialCash ?? '-'}，当日盈亏 ${v.totalDayPnl ?? '-'}${v.dayPnlSettled != null && v.dayPnlSettled !== 0 ? `（含已了结持仓 ${v.dayPnlSettled >= 0 ? '+' : ''}${v.dayPnlSettled}）` : ''}，累计净盈亏 ${v.netPnl ?? '-'}（已兑现 ${v.realizedPnl ?? '-'} + 持仓贡献 ${v.floatAdj ?? '-'}；持仓浮盈按摊薄成本口径为 ${v.totalPnl ?? '-'}）。\n`
+    ? `模拟仓 · 可用现金 ${v.cash}，总资产 ${v.totalAssets ?? '-'}（现金+持仓市值 ${v.totalValue}），初始资金 ${v.initialCash ?? '-'}，当日盈亏 ${v.totalDayPnl ?? '-'}${v.dayPnlSettled != null && v.dayPnlSettled !== 0 ? `（含已了结持仓 ${v.dayPnlSettled >= 0 ? '+' : ''}${v.dayPnlSettled}）` : ''}，累计净盈亏 ${v.netPnl ?? '-'}（= 总资产−初始资金。已兑现 ${v.realizedPnl ?? '-'}；持仓浮盈 ${v.openPnl ?? v.totalPnl ?? '-'}，摊薄成本口径、与持仓表逐行一致；注意 浮盈+已兑现 ≠ 净盈亏，差额来自摊入已实现与手动成本对齐）。\n`
     : '';
   const notes = [];
   if (v.items?.some((r) => r.dayBought || r.daySold)) {

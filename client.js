@@ -2131,9 +2131,9 @@ window.__ModuleLoader__.load({
             }, '改成本')) },
       ];
       const items = data.value?.items || [];
-      const tp = data.value?.totalPnl;
       const netPnl = data.value?.netPnl;
       const realizedPnl = data.value?.realizedPnl;
+      const openPnl = data.value?.openPnl;
       const floatAdj = data.value?.floatAdj;
       const tdp = data.value?.totalDayPnl;
       const dayPnlSettled = data.value?.dayPnlSettled;
@@ -2211,8 +2211,8 @@ window.__ModuleLoader__.load({
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel' }, '总资产'), h('p', { className: 'htx-metricValue' }, fmt(assets))),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '模拟盘买入不校验现金，可为负数（负债状态）' }, '可用现金'), h('p', { className: 'htx-metricValue ' + (cashV < 0 ? 'htx-down' : '') }, cashV == null ? '-' : `${cashV < 0 ? '−' : ''}${fmt(Math.abs(cashV))}`)),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '账户口径：当前总资产 − 上一交易日收盘总资产（成交只在现金↔市值间划转，清仓不丢已实现盈亏）\n逐持仓行内当日盈亏按（现价−昨收/买入价/卖出价）分段，二者差额为今日已了结持仓的盈亏' }, '当日盈亏', h('span', { style: { fontWeight: 400, opacity: .65, marginLeft: 4 } }, '（账户口径）')), h('p', { className: 'htx-metricValue ' + (tdp >= 0 ? 'htx-up' : 'htx-down') }, tdp == null ? '-' : `${tdp >= 0 ? '+' : ''}${fmt(tdp)}`), dayPnlSettled != null && dayPnlSettled !== 0 && h('p', { className: 'htx-metricLabel', style: { marginTop: 2, fontWeight: 400 }, title: '今日已了结（清仓/日内往返）持仓的当日盈亏，保留在现金里；逐持仓行只显示在持股票' }, `已了结 ${dayPnlSettled >= 0 ? '+' : ''}${fmt(dayPnlSettled)}`)),
-          h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: `累计净盈亏 = 总资产 − 初始资金（含清仓兑现与持仓浮盈，恒等口径）\n= 持仓浮盈(摊薄口径) ${tp == null ? '-' : `${tp >= 0 ? '+' : ''}${fmt(tp)}`} + 已兑现 ${realizedPnl == null ? '-' : `${realizedPnl >= 0 ? '+' : ''}${fmt(realizedPnl)}`}` }, '累计盈亏', h('span', { style: { fontWeight: 400, opacity: .65, marginLeft: 4 } }, '（净·恒等）')), h('p', { className: 'htx-metricValue ' + (netPnl != null && netPnl >= 0 ? 'htx-up' : netPnl != null ? 'htx-down' : '') }, netPnl == null ? '-' : `${netPnl >= 0 ? '+' : ''}${fmt(netPnl)}`)),
-          h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '持仓浮盈（摊薄口径）= 累计净盈亏 − 已兑现，含摊入持仓成本的已实现部分' }, '持仓浮盈'), h('p', { className: 'htx-metricValue ' + (floatAdj != null && floatAdj >= 0 ? 'htx-up' : floatAdj != null ? 'htx-down' : '') }, floatAdj == null ? '-' : `${floatAdj >= 0 ? '+' : ''}${fmt(floatAdj)}`)),
+          h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: `累计净盈亏 = 总资产 − 初始资金（唯一恒等口径）\n注意：摊薄成本下持仓浮盈已含摊入的已实现盈亏，且存在手动成本对齐，故 浮盈+已兑现 ≠ 净盈亏` }, '累计盈亏', h('span', { style: { fontWeight: 400, opacity: .65, marginLeft: 4 } }, '（净·恒等）')), h('p', { className: 'htx-metricValue ' + (netPnl != null && netPnl >= 0 ? 'htx-up' : netPnl != null ? 'htx-down' : '') }, netPnl == null ? '-' : `${netPnl >= 0 ? '+' : ''}${fmt(netPnl)}`)),
+          h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: `持仓浮盈 = Σ(现价−成本价)×股数，摊薄成本口径，与持仓表逐行一致\n部分卖出的已实现盈亏已摊入剩余成本；手动成本对齐（setCost/同步持仓）也会影响该值\n参考：净盈亏−已兑现（倒挤口径）= ${floatAdj == null ? '-' : `${floatAdj >= 0 ? '+' : ''}${fmt(floatAdj)}`}` }, '持仓浮盈'), h('p', { className: 'htx-metricValue ' + (openPnl != null && openPnl >= 0 ? 'htx-up' : openPnl != null ? 'htx-down' : '') }, openPnl == null ? '-' : `${openPnl >= 0 ? '+' : ''}${fmt(openPnl)}`)),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '成交流水重放累计的卖出已实现盈亏，跨清仓周期累计（清仓记录见下方「已了结持仓」）' }, '已兑现'), h('p', { className: 'htx-metricValue ' + (realizedPnl != null && realizedPnl >= 0 ? 'htx-up' : realizedPnl != null ? 'htx-down' : '') }, realizedPnl == null ? '-' : `${realizedPnl >= 0 ? '+' : ''}${fmt(realizedPnl)}`)),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel' }, '持仓数'), h('p', { className: 'htx-metricValue' }, String(items.filter((r) => (r.shares || 0) > 0).length)))) : null,
         // 数据优先：已有数据就一直显示表格，静默刷新只换数据
@@ -3424,8 +3424,9 @@ POST /api
         "dayBought": 100, "dayAvgBuy": 11.5, "daySold": 0, "dayAvgSell": null
       }
     ],
-    "totalPnl": 31, "totalValue": 1181, "totalDayPnl": 31, "dayPnlSettled": 0,
-    "cash": 1710000, "initialCash": 1710000, "totalAssets": 1711181
+    "totalPnl": 31, "openPnl": 31, "totalValue": 1181, "totalDayPnl": 31, "dayPnlSettled": 0,
+    "cash": 1710000, "initialCash": 1710000, "totalAssets": 1711181,
+    "realizedPnl": 0, "netPnl": 1181, "floatAdj": 1181, "clearedHistory": []
   }
 }
 
