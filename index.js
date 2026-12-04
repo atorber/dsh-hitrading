@@ -350,7 +350,7 @@ function renderPortfolio(v) {
   }
   const body = renderList(v, '模拟持仓', [
     { label: '代码', render: (r) => r.symbol }, { label: '名称', render: (r) => r.name },
-    { label: '持股', render: (r) => (r.shares ? r.shares : 0) }, { label: '成本价', render: (r) => r.costPrice },
+    { label: '持股(最新/昨日)', render: (r) => `${r.shares ? r.shares : 0}/${r.prevShares ?? r.shares ?? 0}` }, { label: '成本价', render: (r) => r.costPrice },
     { label: '现价', render: (r) => r.price }, { label: '最新涨跌幅', render: (r) => (r.pctChange == null ? '-' : `${r.pctChange >= 0 ? '+' : ''}${r.pctChange}%`) },
     { label: '当日盈亏', render: (r) => (r.dayPnl == null ? '-' : `${r.dayPnl >= 0 ? '+' : ''}${r.dayPnl}`) },
     { label: '市值', render: (r) => r.marketValue },

@@ -2107,7 +2107,7 @@ window.__ModuleLoader__.load({
       const columns = [
         { label: '代码', render: (r) => h('span', { style: { fontWeight: 600 } }, r.symbol) },
         { label: '名称', key: 'name' },
-        { label: '持股', key: 'shares', align: 'right', render: (r) => ((r.shares || 0) > 0 ? r.shares : h('span', { style: { opacity: .6 }, title: `已清仓（${r.closedAt ? r.closedAt.slice(0, 10) : ''}），下一交易日起不再显示` }, '0')) },
+        { label: '持股（最新/昨日）', key: 'shares', headerTitle: '最新持股 / 昨日持股（日初持股 = 当前股数 + 今日卖出 − 今日买入）', align: 'right', render: (r) => ((r.shares || 0) > 0 ? `${r.shares}/${r.prevShares ?? r.shares}` : h('span', { style: { opacity: .6 }, title: `已清仓（${r.closedAt ? r.closedAt.slice(0, 10) : ''}），昨日持股 ${r.prevShares ?? '-'}，下一交易日起不再显示` }, `0/${r.prevShares ?? 0}`)) },
         { label: '成本价', key: 'costPrice', align: 'right' },
         { label: '现价', key: 'price', align: 'right' },
         { label: '最新涨跌幅', headerTitle: '当日涨跌幅（现价 vs 昨收）', render: (r) => (r.pctChange == null ? '-' : `${r.pctChange >= 0 ? '+' : ''}${r.pctChange}%`), className: (r) => (r.pctChange == null ? '' : r.pctChange >= 0 ? 'htx-up' : 'htx-down'), align: 'right', sortable: true, sortValue: (r) => (r.pctChange ?? null) },
@@ -3431,7 +3431,7 @@ POST /api
   "value": {
     "items": [
       {
-        "symbol": "000001", "name": "平安银行", "shares": 100,
+        "symbol": "000001", "name": "平安银行", "shares": 100, "prevShares": 0,
         "costPrice": 11.5, "price": 11.81, "pctChange": 2.7,
         "marketValue": 1181, "pnl": 31, "pnlPct": 2.7, "dayPnl": 31,
         "dayBought": 100, "dayAvgBuy": 11.5, "daySold": 0, "dayAvgSell": null
@@ -3473,6 +3473,8 @@ POST /api
 // 成本价按摊薄成本：每笔成交后重算 =（累计买入金额 − 累计卖出金额）/ 当前股数（卖出盈利摊低、亏损摊高）。
 // dayPnl 按成交订单分段：昨日持仓×(现价−昨收) + 今日买入×(现价−买入价) + 今日卖出×(卖价−昨收)；
 // 当日有成交的 item 额外带 dayBought/daySold/dayAvgBuy/dayAvgSell。
+// prevShares = 昨日持股（日初持股 = 当前股数 + 今日卖出 − 今日买入；无成交时与 shares 相同），
+// 持仓表「持股」列按「最新/昨日」展示。
 // totalDayPnl 为逐持仓口径：各持仓行当日盈亏（昨收/买入价/卖出价分段）求和；
 // 只由股数、当日成交与昨收/现价决定，与现金修正、总资产无关；清仓行同样计入，故不丢已实现盈亏；
 // dayPnlSettled 为兼容字段（逐持仓口径下已含在 Σ 内，恒为 null）。
