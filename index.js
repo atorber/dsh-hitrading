@@ -294,9 +294,12 @@ function renderCostAdjusted(v) {
 
 function renderDayRecord(v) {
   const sign = (n) => (n == null ? '-' : `${n >= 0 ? '+' : ''}${n}`);
+  const opNote = v.totalOpDayPnl != null
+    ? `（不操作 ${sign(v.totalBaseDayPnl)}，操作增量 ${sign(v.totalOpDayPnl)}）`
+    : '';
   return [
     `## 模拟仓每日盈亏已记录：${v.date}（${v.source === 'manual' ? '手动' : '自动'}）`,
-    `当日盈亏：${sign(v.totalDayPnl)}；总资产 ${v.totalAssets ?? '-'}（现金 ${v.cash ?? '-'} + 持仓市值 ${v.totalValue ?? '-'}），持仓 ${v.positions ?? 0} 只。`,
+    `当日盈亏：${sign(v.totalDayPnl)}${opNote}；总资产 ${v.totalAssets ?? '-'}（现金 ${v.cash ?? '-'} + 持仓市值 ${v.totalValue ?? '-'}），持仓 ${v.positions ?? 0} 只。`,
     v.overwritten ? `当日原有记录已覆盖（旧当日盈亏 ${sign(v.prevTotalDayPnl)}）。` : '当日无历史记录，已新建。',
     '\n每个交易日 15:00 后自动记录一次；手动记录同日覆盖。模拟仓为本地记账，不构成投资建议。',
   ].join('\n');
@@ -312,12 +315,13 @@ function renderDayPnlList(v) {
   const rows = items.map((r) => [
     r.date,
     `当日盈亏 ${sign(r.totalDayPnl)}`,
+    ...(r.totalOpDayPnl != null ? [`不操作 ${sign(r.totalBaseDayPnl)}`, `操作增量 ${sign(r.totalOpDayPnl)}`] : []),
     `总资产 ${r.totalAssets ?? '-'}`,
     `现金 ${r.cash ?? '-'}`,
     `持仓 ${r.positions ?? 0} 只`,
     r.source === 'auto' ? '自动' : '手动',
   ].join(' | '));
-  return `${head}\n${rows.join('\n')}\n\n记录口径：当日盈亏为该日收盘时点的账户当日盈亏合计（分段计算：昨日持仓按昨收、今日成交按成交价）；来源 auto=收盘自动记录，manual=手动记录。`;
+  return `${head}\n${rows.join('\n')}\n\n记录口径：当日盈亏为该日收盘时点的账户当日盈亏合计（分段计算：昨日持仓按昨收、今日成交按成交价）；操作增量 = 当日盈亏 − 昨日持仓不操作盈亏；来源 auto=收盘自动记录，manual=手动记录。`;
 }
 
 // 盘中每分钟盈亏采样：白话趋势摘要（点数、最新值、当日最高/最低及时间）
@@ -340,19 +344,21 @@ function renderIntraday(v) {
 }
 
 function renderPortfolio(v) {
+  const sign = (n) => (n == null ? '-' : `${n > 0 ? '+' : ''}${n}`);
   const head = v.cash != null
-    ? `模拟仓 · 可用现金 ${v.cash}${v.quotesReliable === false ? '，总资产/市值/盈亏：行情不可用（缺价不以 0 估值，暂不显示）' : `，总资产 ${v.totalAssets ?? '-'}（现金 + 持仓市值 ${v.totalValue}），初始资金 ${v.initialCash ?? '-'}，当日盈亏 ${v.totalDayPnl ?? '-'}${v.dayPnlSettled != null && v.dayPnlSettled !== 0 ? `（含已了结持仓 ${v.dayPnlSettled >= 0 ? '+' : ''}${v.dayPnlSettled}）` : ''}；已兑现 ${v.realizedPnl ?? '-'}（= 总资产 + 持仓浮盈 − 初始资金，已实现部分），持仓浮盈 ${v.openPnl ?? '-'}（Σ(现价−成本价)×股数），累计盈亏 ${v.netPnl ?? '-'}（= 已兑现 + 持仓浮盈 = 总资产 − 初始资金）`}。\n`
+    ? `模拟仓 · 可用现金 ${v.cash}${v.quotesReliable === false ? '，总资产/市值/盈亏：行情不可用（缺价不以 0 估值，暂不显示）' : `，总资产 ${v.totalAssets ?? '-'}（现金 + 持仓市值 ${v.totalValue}），初始资金 ${v.initialCash ?? '-'}，当日盈亏 ${v.totalDayPnl ?? '-'}${v.totalBaseDayPnl != null ? `（昨仓不操作 ${sign(v.totalBaseDayPnl)}，今日操作增量 ${sign(v.totalOpDayPnl)}）` : ''}${v.dayPnlSettled != null && v.dayPnlSettled !== 0 ? `（含已了结持仓 ${v.dayPnlSettled >= 0 ? '+' : ''}${v.dayPnlSettled}）` : ''}；已兑现 ${v.realizedPnl ?? '-'}（= 总资产 + 持仓浮盈 − 初始资金，已实现部分），持仓浮盈 ${v.openPnl ?? '-'}（Σ(现价−成本价)×股数），累计盈亏 ${v.netPnl ?? '-'}（= 已兑现 + 持仓浮盈 = 总资产 − 初始资金）`}。\n`
     : '';
   const notes = [];
   if (v.quotesReliable === false) notes.push('⚠ 行情接口不可用或持仓缺价：总资产、持仓市值、净盈亏、当日盈亏暂不显示（不以 0 估值误导），请稍后重试。');
   if (v.items?.some((r) => r.dayBought || r.daySold)) {
-    notes.push('逐持仓「当日盈亏」按成交订单分段计算：昨日持仓×(现价−昨收) + 今日买入×(现价−买入价) + 今日卖出×(卖价−昨收) + 今日卖今买×(卖价−买入价)；账户当日盈亏 = 各持仓行求和，只由股数、当日成交与昨收/现价决定，与现金修正无关。当日清仓的持仓以「已清仓」行保留：当日盈亏与累计盈亏（周期已实现=累计卖出−累计买入）继续显示，持股数与市值置空，下一交易日起消失。');
+    notes.push('逐持仓「当日盈亏」按成交订单分段计算：昨日持仓×(现价−昨收) + 今日买入×(现价−买入价) + 今日卖出×(卖价−昨收) + 今日卖今买×(卖价−买入价)；账户当日盈亏 = 各持仓行求和，只由股数、当日成交与昨收/现价决定，与现金修正无关。「操作增量」= 实际当日盈亏 − 昨日持仓不操作盈亏 = 今日买入×(现价−买入均价) + 今日卖出×(卖价−现价)，正数表示今日操作优于不操作。当日清仓的持仓以「已清仓」行保留：当日盈亏与累计盈亏（周期已实现=累计卖出−累计买入）继续显示，持股数与市值置空，下一交易日起消失。');
   }
   const body = renderList(v, '模拟持仓', [
     { label: '代码', render: (r) => r.symbol }, { label: '名称', render: (r) => r.name },
     { label: '持股(最新/昨日)', render: (r) => `${r.shares ? r.shares : 0}/${r.prevShares ?? r.shares ?? 0}` }, { label: '成本价', render: (r) => r.costPrice },
     { label: '现价', render: (r) => r.price }, { label: '最新涨跌幅', render: (r) => (r.pctChange == null ? '-' : `${r.pctChange >= 0 ? '+' : ''}${r.pctChange}%`) },
     { label: '当日盈亏', render: (r) => (r.dayPnl == null ? '-' : `${r.dayPnl >= 0 ? '+' : ''}${r.dayPnl}`) },
+    { label: '操作增量', render: (r) => (!(r.dayBought || r.daySold) || r.opDayPnl == null ? '-' : `${r.opDayPnl > 0 ? '+' : ''}${r.opDayPnl}`) },
     { label: '市值', render: (r) => r.marketValue },
     { label: '累计盈亏', render: (r) => r.pnl }, { label: '累计盈亏%', render: (r) => r.pnlPct },
   ], '模拟仓为空。可先 buy 买入建仓。');

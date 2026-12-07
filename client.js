@@ -1320,8 +1320,13 @@ window.__ModuleLoader__.load({
         const color = hov.totalDayPnl >= 0 ? '#e63946' : '#2a9d8f';
         const wl = waterAt(hov.totalDayPnl);
         const lines = [{ tx: hov.t }, { tx: `当日盈亏 ${pnl}`, color, bold: true }, { tx: `水位 ${wl}%`, color: waterCls(wl) }];
-        if (hov.totalAssets != null) lines.splice(2, 0, { tx: `总资产 ${fmt(hov.totalAssets)}` });
-        const bw = 104, bh = 14 + lines.length * 13;
+        if (hov.totalOpDayPnl != null) {
+          const opS = `${hov.totalOpDayPnl > 0 ? '+' : ''}${fmt(hov.totalOpDayPnl)}`;
+          const opC = hov.totalOpDayPnl > 0 ? '#e63946' : hov.totalOpDayPnl < 0 ? '#2a9d8f' : undefined;
+          lines.splice(2, 0, { tx: `操作增量 ${opS}`, color: opC });
+        }
+        if (hov.totalAssets != null) lines.splice(lines.length - 1, 0, { tx: `总资产 ${fmt(hov.totalAssets)}` });
+        const bw = 114, bh = 14 + lines.length * 13;
         const bx = hx + 12 + bw > W - padR ? hx - 12 - bw : hx + 12;
         const by = Math.min(Math.max(hy - bh / 2, padT), H - padB - bh);
         return h('g', { className: 'htx-pnlTip' },
@@ -2083,7 +2088,7 @@ window.__ModuleLoader__.load({
         try {
           const r = await api('portfolio.daypnlRecord', {});
           daily.reload();
-          notifyOk(`每日盈亏已记录：${r.date} 当日盈亏 ${r.totalDayPnl >= 0 ? '+' : ''}${fmt(r.totalDayPnl)}${r.overwritten ? '（已覆盖原记录）' : ''}`);
+          notifyOk(`每日盈亏已记录：${r.date} 当日盈亏 ${r.totalDayPnl >= 0 ? '+' : ''}${fmt(r.totalDayPnl)}${r.totalOpDayPnl != null ? `（操作增量 ${r.totalOpDayPnl > 0 ? '+' : ''}${fmt(r.totalOpDayPnl)}）` : ''}${r.overwritten ? '（已覆盖原记录）' : ''}`);
         } catch (e) { notifyError(e.message); } finally { setBusy(null); }
       };
       const runSentence = async () => {
@@ -2113,6 +2118,11 @@ window.__ModuleLoader__.load({
         { label: '最新涨跌幅', headerTitle: '当日涨跌幅（现价 vs 昨收）', render: (r) => (r.pctChange == null ? '-' : `${r.pctChange >= 0 ? '+' : ''}${r.pctChange}%`), className: (r) => (r.pctChange == null ? '' : r.pctChange >= 0 ? 'htx-up' : 'htx-down'), align: 'right', sortable: true, sortValue: (r) => (r.pctChange ?? null) },
         { label: '当日盈亏', headerTitle: '按成交订单分段计算：昨日持仓×(现价−昨收) + 今日买入×(现价−买入价) + 今日卖出×(卖价−昨收)', render: (r) => (r.dayPnl == null ? '-' : `${r.dayPnl >= 0 ? '+' : ''}${fmt(r.dayPnl)}`), className: (r) => (r.dayPnl == null ? '' : r.dayPnl >= 0 ? 'htx-up' : 'htx-down'), align: 'right', sortable: true, sortValue: (r) => (r.dayPnl ?? null),
           cellTitle: (r) => (r.dayBought || r.daySold ? `今日成交：买 ${r.dayBought || 0} 股${r.dayAvgBuy != null ? ` @ ${r.dayAvgBuy}` : ''}，卖 ${r.daySold || 0} 股${r.dayAvgSell != null ? ` @ ${r.dayAvgSell}` : ''}；当日盈亏已按成交价分段计算` : null) },
+        { label: '操作增量', headerTitle: '今日操作带来的盈亏增量 = 实际当日盈亏 − 昨日持仓基准盈亏（不操作当日盈亏）\n＝ 今日买入×(现价−买入均价) + 今日卖出×(卖出均价−现价)\n正数 = 操作优于不操作，负数 = 操作劣于不操作；今日无操作显示 -',
+          render: (r) => (!(r.dayBought || r.daySold) || r.opDayPnl == null ? '-' : `${r.opDayPnl > 0 ? '+' : ''}${fmt(r.opDayPnl)}`),
+          className: (r) => (!(r.dayBought || r.daySold) || r.opDayPnl == null || r.opDayPnl === 0 ? '' : r.opDayPnl > 0 ? 'htx-up' : 'htx-down'),
+          align: 'right', sortable: true, sortValue: (r) => ((r.dayBought || r.daySold) ? (r.opDayPnl ?? null) : null),
+          cellTitle: (r) => (r.dayBought || r.daySold ? `不操作当日盈亏（昨日 ${r.prevShares ?? 0} 股）：${r.baseDayPnl == null ? '-' : `${r.baseDayPnl >= 0 ? '+' : ''}${fmt(r.baseDayPnl)}`}\n实际当日盈亏：${r.dayPnl == null ? '-' : `${r.dayPnl >= 0 ? '+' : ''}${fmt(r.dayPnl)}`}\n操作增量：${r.opDayPnl == null ? '-' : `${r.opDayPnl > 0 ? '+' : ''}${fmt(r.opDayPnl)}`}` : '今日无操作，操作增量为 0') },
         { label: '市值', key: 'marketValue', align: 'right' },
         { label: '持仓成本', headerTitle: '成本金额 = 成本价 × 股数（摊薄口径）', render: (r) => ((r.shares > 0 && r.costPrice != null) ? fmt(+(r.costPrice * r.shares).toFixed(2)) : '-'), align: 'right', sortable: true, sortValue: (r) => ((r.shares > 0 && r.costPrice != null) ? +(r.costPrice * r.shares).toFixed(2) : null) },
         { label: '占比', headerTitle: '市值 ÷ 持仓总市值 ×100%', render: (r) => ((r.shares > 0 && r.marketValue != null && tv > 0) ? `${+((r.marketValue / tv) * 100).toFixed(1)}%` : '-'), align: 'right' },
@@ -2137,6 +2147,8 @@ window.__ModuleLoader__.load({
       const openPnl = data.value?.openPnl;          // 持仓浮盈：锚成本口径（实时价 − 成本价）×股数
       const quotesReliable = data.value?.quotesReliable !== false;
       const tdp = data.value?.totalDayPnl;
+      const tbdp = data.value?.totalBaseDayPnl;     // 昨日持仓基准当日盈亏（不操作当日盈亏）
+      const topd = data.value?.totalOpDayPnl;       // 今日操作带来的盈亏增量 = 当日盈亏 − 不操作当日盈亏
       const dayPnlSettled = data.value?.dayPnlSettled;
       const cashV = data.value?.cash;
       const assets = data.value?.totalAssets;
@@ -2222,6 +2234,10 @@ window.__ModuleLoader__.load({
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: quotesReliable ? '持仓市值 = Σ(现价 × 股数)，行情驱动；与可用现金相加 = 总资产' : '行情不可用：无法计算持仓市值' }, '持仓市值'), h('p', { className: 'htx-metricValue' }, totalValue == null ? '—' : fmt(totalValue))),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '模拟盘买入不校验现金，可为负数（负债状态）' }, '可用现金'), h('p', { className: 'htx-metricValue ' + (cashV < 0 ? 'htx-down' : '') }, cashV == null ? '-' : `${cashV < 0 ? '−' : ''}${fmt(Math.abs(cashV))}`)),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '逐持仓口径：各持仓行当日盈亏之和\n＝ 昨日持仓×(现价−昨收) + 今日买入×(现价−买入价) + 今日卖出×(卖价−昨收) + 今日卖今买×(卖价−买入价)\n只由股数、当日成交与昨收/现价决定，与现金修正无关；清仓后其盈亏仍在当日清仓行内计入' }, '当日盈亏', h('span', { style: { fontWeight: 400, opacity: .65, marginLeft: 4 } }, '（逐持仓）')), h('p', { className: 'htx-metricValue ' + (tdp >= 0 ? 'htx-up' : tdp != null ? 'htx-down' : '') }, tdp == null ? '—' : `${tdp >= 0 ? '+' : ''}${fmt(tdp)}`), dayPnlSettled != null && dayPnlSettled !== 0 && h('p', { className: 'htx-metricLabel', style: { marginTop: 2, fontWeight: 400 } }, `已了结 ${dayPnlSettled >= 0 ? '+' : ''}${fmt(dayPnlSettled)}`)),
+          h('div', { className: 'htx-metric' },
+            h('p', { className: 'htx-metricLabel', title: '以昨日持仓为基准，衡量今日买卖操作带来的当日盈亏增量\n＝ 实际当日盈亏 − 昨仓基准盈亏（不操作当日盈亏）\n＝ Σ[今日买入×(现价−买入均价) + 今日卖出×(卖出均价−现价)]\n正数 = 今日操作比不操作多赚（或少亏）；负数 = 比不操作少赚（或多亏）' }, '操作盈亏增量'),
+            h('p', { className: 'htx-metricValue ' + (topd != null && topd > 0 ? 'htx-up' : topd != null && topd < 0 ? 'htx-down' : '') }, topd == null ? '—' : `${topd > 0 ? '+' : ''}${fmt(topd)}`),
+            tbdp != null && h('p', { className: 'htx-metricLabel', style: { marginTop: 2, fontWeight: 400 }, title: '若今日不做任何买卖，仅持有昨日持仓时的当日盈亏 = Σ(现价 − 昨收) × 昨日持股' }, `不操作 ${tbdp >= 0 ? '+' : ''}${fmt(tbdp)}`)),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '累计盈亏 = 总资产 − 初始资金（唯一恒等口径）\n总资产 = 可用现金 + 持仓市值；现金可直接修正，持仓市值按行情计算' }, '累计盈亏'), h('p', { className: 'htx-metricValue ' + (netPnl != null && netPnl >= 0 ? 'htx-up' : netPnl != null ? 'htx-down' : '') }, netPnl == null ? '—' : `${netPnl >= 0 ? '+' : ''}${fmt(netPnl)}`), null),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '持仓浮盈 = Σ(实时价 − 持仓成本价) × 股数，实时行情驱动\n仅统计当前在持股票；成本价为摊薄成本，可用 setCost 手动调整' }, '持仓浮盈'), h('p', { className: 'htx-metricValue ' + (openPnl != null && openPnl >= 0 ? 'htx-up' : openPnl != null ? 'htx-down' : '') }, openPnl == null ? '—' : `${openPnl >= 0 ? '+' : ''}${fmt(openPnl)}`)),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '已兑现 = 总资产 + 持仓浮盈 − 初始资金（已实现部分，派生值，随资产自动变化，不能直接修正）\n正数 = 盈利，负数 = 亏损\n如需修正，请直接修正「可用现金」（setCash）或「初始资金」（setInitial）\n清仓记录见下方「已了结持仓」' }, '已兑现'), h('p', { className: 'htx-metricValue ' + (realizedPnl != null && realizedPnl >= 0 ? 'htx-up' : realizedPnl != null ? 'htx-down' : '') }, realizedPnl == null ? '-' : `${realizedPnl >= 0 ? '+' : ''}${fmt(realizedPnl)}`), null),
@@ -2296,10 +2312,12 @@ window.__ModuleLoader__.load({
           daily.error ? h(ErrorBox, { error: daily.error })
             : !daily.value ? h(Spinner)
             : daily.value.items.length ? h('table', { className: 'htx-table' },
-                h('thead', null, h('tr', null, ['日期', '当日盈亏', '总资产', '现金', '持仓数', '来源', '记录时间'].map((t) => h('th', { key: t }, t)))),
+                h('thead', null, h('tr', null, ['日期', '当日盈亏', '不操作盈亏', '操作增量', '总资产', '现金', '持仓数', '来源', '记录时间'].map((t) => h('th', { key: t }, t)))),
                 h('tbody', null, daily.value.items.map((r) => h('tr', { key: r.date, style: r.date === daily.value.today ? { fontWeight: 600 } : undefined },
                   h('td', null, r.date),
                   h('td', { className: 'htx-num ' + ((r.totalDayPnl ?? 0) >= 0 ? 'htx-up' : 'htx-down') }, r.totalDayPnl == null ? '-' : `${r.totalDayPnl >= 0 ? '+' : ''}${fmt(r.totalDayPnl)}`),
+                  h('td', { className: 'htx-num ' + (r.totalBaseDayPnl == null ? '' : r.totalBaseDayPnl >= 0 ? 'htx-up' : 'htx-down') }, r.totalBaseDayPnl == null ? '-' : `${r.totalBaseDayPnl >= 0 ? '+' : ''}${fmt(r.totalBaseDayPnl)}`),
+                  h('td', { className: 'htx-num ' + (r.totalOpDayPnl == null || r.totalOpDayPnl === 0 ? '' : r.totalOpDayPnl > 0 ? 'htx-up' : 'htx-down') }, r.totalOpDayPnl == null ? '-' : `${r.totalOpDayPnl > 0 ? '+' : ''}${fmt(r.totalOpDayPnl)}`),
                   h('td', { className: 'htx-num' }, fmt(r.totalAssets)),
                   h('td', { className: 'htx-num' }, fmt(r.cash)),
                   h('td', { className: 'htx-num' }, String(r.positions ?? '-')),
@@ -3433,11 +3451,11 @@ POST /api
       {
         "symbol": "000001", "name": "平安银行", "shares": 100, "prevShares": 0,
         "costPrice": 11.5, "price": 11.81, "pctChange": 2.7,
-        "marketValue": 1181, "pnl": 31, "pnlPct": 2.7, "dayPnl": 31,
+        "marketValue": 1181, "pnl": 31, "pnlPct": 2.7, "dayPnl": 31, "baseDayPnl": 0, "opDayPnl": 31,
         "dayBought": 100, "dayAvgBuy": 11.5, "daySold": 0, "dayAvgSell": null
       }
     ],
-    "totalPnl": 31, "openPnl": 31, "openPnlAnchor": 31, "totalValue": 1181, "totalDayPnl": 31, "dayPnlSettled": 0,
+    "totalPnl": 31, "openPnl": 31, "openPnlAnchor": 31, "totalValue": 1181, "totalDayPnl": 31, "totalBaseDayPnl": 0, "totalOpDayPnl": 31, "dayPnlSettled": null,
     "cash": 1708850, "initialCash": 1710000, "totalAssets": 1710031,
     "realizedPnl": -31, "realizedReplay": 0, "netPnl": 31, "lossTotal": -31, "pnlFromAssets": 31, "assetsGap": 0,
     "floatAdj": 31, "quotesOk": true, "quotesReliable": true, "clearedHistory": []
@@ -3472,10 +3490,14 @@ POST /api
 
 // 成本价按摊薄成本：每笔成交后重算 =（累计买入金额 − 累计卖出金额）/ 当前股数（卖出盈利摊低、亏损摊高）。
 // dayPnl 按成交订单分段：昨日持仓×(现价−昨收) + 今日买入×(现价−买入价) + 今日卖出×(卖价−昨收)；
+// baseDayPnl = (现价 − 昨收) × 昨日持股（若今日不操作时的当日盈亏基准）；
+// opDayPnl = dayPnl − baseDayPnl = 今日买入×(现价−买入均价) + 今日卖出×(卖出均价−现价)（今日操作带来的盈亏增量）；
 // 当日有成交的 item 额外带 dayBought/daySold/dayAvgBuy/dayAvgSell。
 // prevShares = 昨日持股（日初持股 = 当前股数 + 今日卖出 − 今日买入；无成交时与 shares 相同），
 // 持仓表「持股」列按「最新/昨日」展示。
 // totalDayPnl 为逐持仓口径：各持仓行当日盈亏（昨收/买入价/卖出价分段）求和；
+// totalBaseDayPnl = Σ baseDayPnl（昨日持仓不操作时的当日盈亏合计）；
+// totalOpDayPnl = totalDayPnl − totalBaseDayPnl = Σ opDayPnl（今日操作相对不操作的盈亏增量合计）；
 // 只由股数、当日成交与昨收/现价决定，与现金修正、总资产无关；清仓行同样计入，故不丢已实现盈亏；
 // dayPnlSettled 为兼容字段（逐持仓口径下已含在 Σ 内，恒为 null）。
 // pnl =（现价 − 成本价）× 股数，为持仓累计盈亏（摊薄口径，含已实现部分）。
