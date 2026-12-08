@@ -2074,6 +2074,22 @@ window.__ModuleLoader__.load({
         const next = delta > 0 ? cur + delta : Math.max(cur > 100 ? cur + delta : 100, 1);
         return { ...f, shares: String(next) };
       });
+      // 成交价步进：A股按 0.01 元（场内基金/ETF 按 0.001 元），按住 Shift 为 10 倍步长；调整后视为手动改价，不被自动行情覆盖
+      const priceTickOf = (code, valStr) => {
+        const isFund = /^(15|16|50|51|56|58)\d{4}$/.test(code || '');
+        const has3Dec = /\.\d{3,}$/.test(String(valStr || '').trim());
+        return (isFund || has3Dec) ? { tick: 0.001, dec: 3, scale: 1000 } : { tick: 0.01, dec: 2, scale: 100 };
+      };
+      const stepPrice = (dir, mult = 1) => {
+        priceEditedRef.current = true;
+        setForm((f) => {
+          const cur = Number(f.price);
+          if (!Number.isFinite(cur) || cur <= 0) return f;
+          const { dec, scale } = priceTickOf(f.symbol.trim(), f.price);
+          const nextInt = Math.max(1, Math.round(cur * scale) + dir * mult);
+          return { ...f, price: (nextInt / scale).toFixed(dec) };
+        });
+      };
       // 代码满 6 位时默认自动填充当前实时价格（先秒填持仓表缓存现价，再拉取最新实时行情刷新；若用户已手改则不覆盖）
       const symbolCode = form.symbol.trim();
       const isCostIntent = intent?.side === 'cost';
@@ -2261,7 +2277,37 @@ window.__ModuleLoader__.load({
               title: '增加 1 手（+100 股）', 'aria-label': '增加 100 股',
               onClick: () => stepShares(100),
             }, '+'))),
-          h(Field, { label: '成交价' }, h('input', { className: 'htx-input', style: { width: 100 }, placeholder: quoteLoading ? '获取现价…' : '现价', title: '默认自动填充当前实时现价，可手动修改（留空提交仍按实时现价成交）', value: form.price, onChange: set('price') })),
+          h(Field, { label: '成交价' }, (() => {
+            const pNum = Number(form.price);
+            const hasPrice = form.price.trim() !== '' && Number.isFinite(pNum) && pNum > 0;
+            const { tick } = priceTickOf(symbolCode, form.price);
+            return h('span', { className: 'htx-stepper' },
+              h('button', {
+                type: 'button', className: 'htx-stepBtn',
+                disabled: busy != null || !hasPrice || pNum <= tick + 1e-9,
+                title: `下调 ${tick} 元（按住 Shift 下调 ${(tick * 10).toFixed(tick < 0.01 ? 2 : 1)} 元）`,
+                'aria-label': `减少 ${tick} 元`,
+                onClick: (e) => stepPrice(-1, e.shiftKey ? 10 : 1),
+              }, '−'),
+              h('input', {
+                className: 'htx-stepInput', style: { width: 74 },
+                placeholder: quoteLoading ? '获取现价…' : '现价',
+                title: `默认自动填充当前实时现价，可点两侧 −/+ 或按方向键 ↑/↓ 按 ${tick} 元微调（按住 Shift 10 倍步长）；留空提交仍按实时现价成交`,
+                value: form.price, onChange: set('price'),
+                onKeyDown: (e) => {
+                  if (!hasPrice) return;
+                  if (e.key === 'ArrowUp') { e.preventDefault(); stepPrice(1, e.shiftKey ? 10 : 1); }
+                  else if (e.key === 'ArrowDown') { e.preventDefault(); if (pNum > tick + 1e-9) stepPrice(-1, e.shiftKey ? 10 : 1); }
+                },
+              }),
+              h('button', {
+                type: 'button', className: 'htx-stepBtn',
+                disabled: busy != null || !hasPrice,
+                title: `上调 ${tick} 元（按住 Shift 上调 ${(tick * 10).toFixed(tick < 0.01 ? 2 : 1)} 元）`,
+                'aria-label': `增加 ${tick} 元`,
+                onClick: (e) => stepPrice(1, e.shiftKey ? 10 : 1),
+              }, '+'));
+          })()),
           tradeBtn('buy', '买入'),
           tradeBtn('sell', '卖出'),
           h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, marginLeft: 6 } },
