@@ -169,13 +169,13 @@ const dailyPnlTimer = setInterval(() => {
 }, 60_000);
 dailyPnlTimer.unref();
 
-// 模拟仓盘中盈亏采样：交易日 9:25–15:00 每 60s 检查，按分钟幂等落盘（午休 11:30–13:00 不采样）
+// 模拟仓盘中盈亏采样：交易日 9:25–11:30、13:00–15:00（闭区间）每 60s 检查，按分钟幂等落盘（午休 11:31–12:59 不采样）
 const intradayTimer = setInterval(() => {
   const d = bjNow();
   if (d.getDay() === 0 || d.getDay() === 6) return;
   const m = d.getHours() * 60 + d.getMinutes();
-  if (m < 9 * 60 + 25 || m >= 15 * 60) return;
-  if (m >= 11 * 60 + 30 && m < 13 * 60) return; // 午休不采样
+  if (m < 9 * 60 + 25 || m > 15 * 60) return;
+  if (m > 11 * 60 + 30 && m < 13 * 60) return; // 午休（11:31–12:59）不采样，保留 11:30
   void captureIntradayPnl(tables).then((r) => {
     if (r.ok) console.log(`[HiTrading] 模拟仓盘中盈亏采样：${r.point.date} ${r.point.t} 当日盈亏 ${r.point.totalDayPnl}`);
   }).catch(() => {});

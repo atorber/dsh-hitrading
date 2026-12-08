@@ -1121,16 +1121,16 @@ export function apply(ctx) {
     return dispose;
   });
 
-  // 模拟仓盘中盈亏采样：交易日 9:25–15:00 每 60s 检查一次，按分钟幂等落盘（每分钟一个点）。
-  // 午休（11:30–13:00，分钟 690–779）不采样，避免无意义的重复点。
+  // 模拟仓盘中盈亏采样：交易日 9:25–11:30、13:00–15:00（闭区间）每 60s 检查一次，按分钟幂等落盘。
+  // 午休（11:31–12:59，分钟 691–779）不采样，保留 11:30 午盘收盘点与 15:00 收盘点。
   ctx.effect(() => {
     const bjNow = () => new Date(Date.now() + (8 * 60 + new Date().getTimezoneOffset()) * 60_000);
     const dispose = ctx.timer.interval(() => {
       const d = bjNow();
       if (d.getDay() === 0 || d.getDay() === 6) return;
       const m = d.getHours() * 60 + d.getMinutes();
-      if (m < 9 * 60 + 25 || m >= 15 * 60) return;
-      if (m >= 11 * 60 + 30 && m < 13 * 60) return; // 午休不采样
+      if (m < 9 * 60 + 25 || m > 15 * 60) return;
+      if (m > 11 * 60 + 30 && m < 13 * 60) return; // 午休（11:31–12:59）不采样，保留 11:30
       void captureIntradayPnl(tables).then((r) => {
         if (r.ok) ctx.logger.info(`[HiTrading] 模拟仓盘中盈亏采样：${r.point.date} ${r.point.t} 当日盈亏 ${r.point.totalDayPnl}`);
       }).catch((e) => ctx.logger.warn(`[HiTrading] 模拟仓盘中采样失败：${errMsg(e)}`));

@@ -1258,7 +1258,7 @@ window.__ModuleLoader__.load({
       // 交易时段轴范围：9:25(565) — 15:00(压缩后 810)。横轴把午休压缩掉：
       // 压缩映射 cm(m)：上午原样；午后(≥780)整体左移 90 分钟（11:30 与 13:00 在同一格），折线连续无空白。
       const T0 = 565, T1 = 810;
-      const cm = (m) => (m <= 690 ? m : m - 90);
+      const cm = (m) => (m <= 690 ? m : m < 780 ? 690 : m - 90);
       const vals = points.map((p) => p.totalDayPnl).filter((v) => v != null);
       if (!vals.length) return null;
       let lo = Math.min(...vals), hi = Math.max(...vals);
