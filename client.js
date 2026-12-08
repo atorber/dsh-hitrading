@@ -2036,6 +2036,13 @@ window.__ModuleLoader__.load({
     }
 
     // ---------- 模拟仓 ----------
+    const PORTFOLIO_CODE_RE = /^(?:(?:sh|sz|bj)[.\-_]?)?(\d{6})(?:\.(?:sh|sz|ss|bj))?$/i;
+    const extractPortfolioCode = (s) => {
+      const m = String(s || '').trim().match(PORTFOLIO_CODE_RE);
+      return m ? m[1] : '';
+    };
+    const normPortfolioName = (s) => String(s ?? '').replace(/[\s\u3000]+/g, '').replace(/[-－]/g, '').toUpperCase();
+
     function PortfolioView() {
       const [form, setForm] = useState({ symbol: '', shares: '', price: '' });
       const [busy, setBusy] = useState(null);   // null | 'buy' | 'sell' | 'reset'
@@ -2048,25 +2055,81 @@ window.__ModuleLoader__.load({
       const [sentVal, setSentVal] = useState('');
       const [quoteLoading, setQuoteLoading] = useState(false);
       const [quoteTick, setQuoteTick] = useState(0); // 行内「加仓/卖出」再次点同一股票时触发刷新实时价
+      const [resolvedStock, setResolvedStock] = useState(null); // { code, name }
+      const [sug, setSug] = useState([]);
+      const [sugIdx, setSugIdx] = useState(0);
+      const [sugLoading, setSugLoading] = useState(false);
       const priceEditedRef = useRef(false); // 用户是否手动改过成交价（手动改过则不被自动行情覆盖）
       const quoteSeqRef = useRef(0);
+      const sugSeqRef = useRef(0);
+      const sugTimerRef = useRef(0);
+      const sugQueryRef = useRef('');
+      const sugRef = useRef([]);
+      const skipSugRef = useRef(false);
+      const symbolValRef = useRef('');
+      const symbolInputRef = useRef(null);
+      const sharesInputRef = useRef(null);
       const itemsRef = useRef([]);
+      symbolValRef.current = form.symbol;
       const trades = useData(() => (showTrades ? api('portfolio.trades') : Promise.resolve(null)), [showTrades]);
       const daily = useData(() => (showDaily ? api('portfolio.daypnl') : Promise.resolve(null)), [showDaily]);
       const data = useData(() => api('portfolio.list'), [], { refreshMs: 15000 });
       itemsRef.current = data.value?.items || [];
       // 盘中盈亏趋势：15s 静默轮询（采样端每分钟落点，图随刷新前移）
       const intraday = useData(() => api('portfolio.intraday'), [], { refreshMs: 15000 });
+      const applySug = (next, query = '') => {
+        sugRef.current = next;
+        sugQueryRef.current = query;
+        setSug(next);
+        setSugIdx(0);
+      };
+      const findUnambiguous = (q, hits, preferHeld = false) => {
+        const normQ = normPortfolioName(q);
+        if (!normQ) return null;
+        const heldExact = itemsRef.current.find((it) => it.name && normPortfolioName(it.name) === normQ);
+        if (heldExact) return { code: heldExact.symbol, name: heldExact.name };
+        const list = Array.isArray(hits) ? hits : [];
+        const exact = list.find((h) => h.name && normPortfolioName(h.name) === normQ);
+        if (exact) return { code: exact.code, name: exact.name };
+        if (list.length === 1) return { code: list[0].code, name: list[0].name };
+        if (preferHeld) {
+          const heldHits = list.filter((h) => (itemsRef.current.find((it) => it.symbol === h.code)?.shares || 0) > 0);
+          if (heldHits.length === 1) return { code: heldHits[0].code, name: heldHits[0].name };
+        }
+        return null;
+      };
+      const symbolCode = extractPortfolioCode(form.symbol);
+      const isCostIntent = intent?.side === 'cost';
       const set = (k) => (e) => {
         const val = e.target.value;
         if (k === 'symbol') {
           if (intent) { setIntent(null); setCostVal(''); }
+          skipSugRef.current = false;
           priceEditedRef.current = false;
+          setResolvedStock(null);
+          const nextCode = extractPortfolioCode(val);
+          if (nextCode && nextCode === symbolCode) setQuoteTick((n) => n + 1);
           setForm((f) => ({ ...f, symbol: val, price: '' }));
           return;
         }
         if (k === 'price') priceEditedRef.current = true;
         setForm((f) => ({ ...f, [k]: val }));
+      };
+      const pickSug = (item, { focusShares = true } = {}) => {
+        if (!item?.code) return;
+        ++sugSeqRef.current;
+        window.clearTimeout(sugTimerRef.current);
+        skipSugRef.current = symbolValRef.current !== item.code;
+        applySug([], '');
+        setSugLoading(false);
+        if (intent) { setIntent(null); setCostVal(''); }
+        priceEditedRef.current = false;
+        setResolvedStock({ code: item.code, name: item.name || item.code });
+        if (item.code === symbolCode) setQuoteTick((n) => n + 1);
+        setForm((f) => ({ ...f, symbol: item.code, price: '' }));
+        if (focusShares && !String(form.shares || '').trim()) {
+          window.setTimeout(() => sharesInputRef.current?.focus(), 0);
+        }
       };
       // 整手（100 股）加减：空值按 +100 起步；减仓时步进不低于最小有效股数
       const stepShares = (delta) => setForm((f) => {
@@ -2085,51 +2148,163 @@ window.__ModuleLoader__.load({
         setForm((f) => {
           const cur = Number(f.price);
           if (!Number.isFinite(cur) || cur <= 0) return f;
-          const { dec, scale } = priceTickOf(f.symbol.trim(), f.price);
+          const { dec, scale } = priceTickOf(extractPortfolioCode(f.symbol), f.price);
           const nextInt = Math.max(1, Math.round(cur * scale) + dir * mult);
           return { ...f, price: (nextInt / scale).toFixed(dec) };
         });
       };
+      // 名称/拼音防抖联想搜索：不依赖 busy，避免多候选提示后被清掉下拉
+      useEffect(() => {
+        window.clearTimeout(sugTimerRef.current);
+        if (skipSugRef.current) {
+          skipSugRef.current = false;
+          return undefined;
+        }
+        const q = form.symbol.trim();
+        if (isCostIntent || !q || extractPortfolioCode(q)) {
+          ++sugSeqRef.current;
+          applySug([], '');
+          setSugLoading(false);
+          return undefined;
+        }
+        if (sugQueryRef.current === q) return undefined;
+        const seq = ++sugSeqRef.current;
+        setSugLoading(true);
+        sugTimerRef.current = window.setTimeout(() => {
+          api('suggest', { q, count: 8 }).then((v) => {
+            if (sugSeqRef.current !== seq) return;
+            applySug(v.items || [], q);
+          }).catch(() => {
+            if (sugSeqRef.current !== seq) return;
+            applySug([], '');
+          }).finally(() => {
+            if (sugSeqRef.current === seq) setSugLoading(false);
+          });
+        }, 220);
+        return () => window.clearTimeout(sugTimerRef.current);
+      }, [form.symbol, isCostIntent]);
       // 代码满 6 位时默认自动填充当前实时价格（先秒填持仓表缓存现价，再拉取最新实时行情刷新；若用户已手改则不覆盖）
-      const symbolCode = form.symbol.trim();
-      const isCostIntent = intent?.side === 'cost';
       useEffect(() => {
         const seq = ++quoteSeqRef.current;
-        if (isCostIntent || !/^\d{6}$/.test(symbolCode)) {
+        if (isCostIntent || !symbolCode) {
           setQuoteLoading(false);
           return;
         }
         const held = itemsRef.current.find((it) => it.symbol === symbolCode);
+        if (held?.name) {
+          setResolvedStock((cur) => (cur?.code === symbolCode && cur.name ? cur : { code: symbolCode, name: held.name }));
+        }
         if (held?.price != null && !priceEditedRef.current) {
-          setForm((f) => (f.symbol.trim() === symbolCode && !priceEditedRef.current ? { ...f, price: String(held.price) } : f));
+          setForm((f) => (extractPortfolioCode(f.symbol) === symbolCode && !priceEditedRef.current ? { ...f, price: String(held.price) } : f));
         }
         setQuoteLoading(true);
         api('quote', { symbols: [symbolCode] }).then((res) => {
           if (quoteSeqRef.current !== seq) return;
-          const p = res?.quotes?.[0]?.price;
+          const q0 = res?.quotes?.[0];
+          if (q0?.name) {
+            setResolvedStock((cur) => (cur?.code === symbolCode && cur.name === q0.name ? cur : { code: symbolCode, name: q0.name }));
+          }
+          const p = q0?.price;
           if (p != null && p > 0 && !priceEditedRef.current) {
-            setForm((f) => (f.symbol.trim() === symbolCode && !priceEditedRef.current ? { ...f, price: String(p) } : f));
+            setForm((f) => (extractPortfolioCode(f.symbol) === symbolCode && !priceEditedRef.current ? { ...f, price: String(p) } : f));
           }
         }).catch(() => { /* 拉取失败不阻断下单，留空提交仍按实时现价成交 */ }).finally(() => {
           if (quoteSeqRef.current === seq) setQuoteLoading(false);
         });
       }, [symbolCode, quoteTick, isCostIntent]);
+      const onSymbolFocus = () => {
+        const q = form.symbol.trim();
+        if (isCostIntent || !q || extractPortfolioCode(q) || sugRef.current.length > 0) return;
+        const seq = ++sugSeqRef.current;
+        setSugLoading(true);
+        api('suggest', { q, count: 8 }).then((v) => {
+          if (sugSeqRef.current !== seq || symbolValRef.current.trim() !== q) return;
+          applySug(v.items || [], q);
+        }).catch(() => {}).finally(() => {
+          if (sugSeqRef.current === seq) setSugLoading(false);
+        });
+      };
+      const onSymbolBlur = () => {
+        const q = form.symbol.trim();
+        if (isCostIntent || !q || extractPortfolioCode(q)) {
+          applySug([], '');
+          return;
+        }
+        if (sugQueryRef.current === q) {
+          const match = findUnambiguous(q, sugRef.current, false);
+          if (match) pickSug(match, { focusShares: false });
+          else applySug([], '');
+          return;
+        }
+        const localMatch = findUnambiguous(q, [], false);
+        if (localMatch) {
+          pickSug(localMatch, { focusShares: false });
+          return;
+        }
+        window.clearTimeout(sugTimerRef.current);
+        const seq = ++sugSeqRef.current;
+        applySug([], '');
+        setSugLoading(true);
+        api('suggest', { q, count: 6 }).then((v) => {
+          if (sugSeqRef.current !== seq || symbolValRef.current.trim() !== q) return;
+          const hits = v.items || [];
+          const match = findUnambiguous(q, hits, false);
+          if (match) pickSug(match, { focusShares: false });
+        }).catch(() => {}).finally(() => {
+          if (sugSeqRef.current === seq) setSugLoading(false);
+        });
+      };
       const trade = async (side) => {
-        const code = form.symbol.trim();
-        if (!/^\d{6}$/.test(code)) { notifyError('请输入 6 位股票代码'); return; }
+        const raw = form.symbol.trim();
+        if (!raw) { notifyError('请输入 6 位股票代码或股票名称'); return; }
+        let code = extractPortfolioCode(raw);
+        let resolvedName = resolvedStock?.code === code ? resolvedStock.name : null;
         const shares = Math.floor(Number(form.shares));
         if (!shares || shares <= 0) { notifyError('请输入有效股数'); return; }
         const price = form.price.trim() === '' ? undefined : Number(form.price);
         if (price != null && (!price || price <= 0)) { notifyError('成交价需为正数（留空按实时现价成交）'); return; }
         setBusy(side);
         try {
+          if (!code) {
+            window.clearTimeout(sugTimerRef.current);
+            const seq = ++sugSeqRef.current;
+            let hits = (sugQueryRef.current === raw && sugRef.current.length) ? sugRef.current : null;
+            if (!hits) {
+              const v = await api('suggest', { q: raw, count: 6 });
+              if (sugSeqRef.current !== seq) return;
+              hits = v.items || [];
+            }
+            const match = findUnambiguous(raw, hits, side === 'sell');
+            if (!match) {
+              if (hits.length > 1) {
+                applySug(hits, raw);
+                symbolInputRef.current?.focus();
+                notifyWarn(`「${raw}」匹配到多只股票，请在下拉列表选择后再${side === 'buy' ? '买入' : '卖出'}`);
+                return;
+              }
+              notifyError(`未找到股票「${raw}」，请确认名称或改用 6 位代码`);
+              return;
+            }
+            code = match.code;
+            resolvedName = match.name;
+            setSugLoading(false);
+            setResolvedStock({ code, name: resolvedName });
+            skipSugRef.current = symbolValRef.current !== code;
+            applySug([], '');
+            setForm((f) => ({ ...f, symbol: code }));
+          }
           const r = await api(`portfolio.${side}`, { symbol: code, shares, price });
+          ++sugSeqRef.current;
+          skipSugRef.current = false;
+          setSugLoading(false);
+          applySug([], '');
+          setResolvedStock(null);
           priceEditedRef.current = false;
           setForm({ symbol: '', shares: '', price: '' });
           setIntent(null);
           data.reload();
           if (showTrades) trades.reload();
-          notifyOk(`${side === 'buy' ? '买入' : '卖出'}成交：${r.name || code} ${r.price}×${shares}，可用现金 ${fmt(r.cash)}${r.negativeCash ? '（现金已转负，模拟盘不限制）' : ''}`);
+          notifyOk(`${side === 'buy' ? '买入' : '卖出'}成交：${r.name || resolvedName || code}(${r.symbol || code}) ${r.price}×${shares}，可用现金 ${fmt(r.cash)}${r.negativeCash ? '（现金已转负，模拟盘不限制）' : ''}`);
         } catch (e) { notifyError(e.message); } finally { setBusy(null); }
       };
       const resetSim = async () => {
@@ -2139,16 +2314,16 @@ window.__ModuleLoader__.load({
         catch (e) { notifyError(e.message); } finally { setBusy(null); }
       };
       const adjustCost = async () => {
-        const code = (intent?.symbol || form.symbol || '').trim();
-        if (!/^\d{6}$/.test(code)) { notifyError('请输入 6 位股票代码'); return; }
+        const rawTarget = (intent?.symbol || extractPortfolioCode(form.symbol) || form.symbol || '').trim();
+        if (!rawTarget) { notifyError('请输入 6 位股票代码或股票名称'); return; }
         const costPrice = Number(costVal);
         if (!costPrice || costPrice <= 0) { notifyError('请输入有效的新成本价（正数）'); return; }
         setBusy('cost');
         try {
-          const r = await api('portfolio.setCost', { symbol: code, costPrice });
+          const r = await api('portfolio.setCost', { symbol: rawTarget, costPrice });
           setIntent(null); setCostVal('');
           data.reload();
-          notifyOk(`成本价已调整：${r.name || code} ${r.prevCostPrice} → ${r.costPrice}，累计盈亏已按新成本重算`);
+          notifyOk(`成本价已调整：${r.name || r.symbol} ${r.prevCostPrice} → ${r.costPrice}，累计盈亏已按新成本重算`);
         } catch (e) { notifyError(e.message); } finally { setBusy(null); }
       };
       const recordDaily = async () => {
@@ -2201,14 +2376,52 @@ window.__ModuleLoader__.load({
             h('button', {
               className: 'htx-btn htx-btnSm htx-btnAccent',
               title: `给 ${r.name || r.symbol} 加仓：预填代码与实时现价，输入追加股数后点「买入」（成本按加权平均更新）`,
-              onClick: () => { priceEditedRef.current = false; setForm({ symbol: r.symbol, shares: '', price: r.price != null ? String(r.price) : '' }); setIntent({ side: 'buy', symbol: r.symbol, name: r.name }); setQuoteTick((n) => n + 1); },
+              onClick: () => {
+                ++sugSeqRef.current;
+                window.clearTimeout(sugTimerRef.current);
+                skipSugRef.current = symbolValRef.current !== r.symbol;
+                setSugLoading(false);
+                applySug([], '');
+                setResolvedStock({ code: r.symbol, name: r.name || r.symbol });
+                priceEditedRef.current = false;
+                setForm({ symbol: r.symbol, shares: '', price: r.price != null ? String(r.price) : '' });
+                setIntent({ side: 'buy', symbol: r.symbol, name: r.name });
+                setQuoteTick((n) => n + 1);
+              },
             }, '加仓'),
-            h('button', { className: 'htx-btn htx-btnSm htx-btnDanger', disabled: !(r.shares > 0), title: (r.shares > 0) ? `卖出 ${r.name || r.symbol}：预填代码、持仓股数与实时现价` : '已清仓，无可卖持仓', onClick: () => { priceEditedRef.current = false; setForm({ symbol: r.symbol, shares: String(r.shares), price: r.price != null ? String(r.price) : '' }); setIntent({ side: 'sell', symbol: r.symbol, name: r.name }); setQuoteTick((n) => n + 1); } }, '卖出'),
+            h('button', {
+              className: 'htx-btn htx-btnSm htx-btnDanger',
+              disabled: !(r.shares > 0),
+              title: (r.shares > 0) ? `卖出 ${r.name || r.symbol}：预填代码、持仓股数与实时现价` : '已清仓，无可卖持仓',
+              onClick: () => {
+                ++sugSeqRef.current;
+                window.clearTimeout(sugTimerRef.current);
+                skipSugRef.current = symbolValRef.current !== r.symbol;
+                setSugLoading(false);
+                applySug([], '');
+                setResolvedStock({ code: r.symbol, name: r.name || r.symbol });
+                priceEditedRef.current = false;
+                setForm({ symbol: r.symbol, shares: String(r.shares), price: r.price != null ? String(r.price) : '' });
+                setIntent({ side: 'sell', symbol: r.symbol, name: r.name });
+                setQuoteTick((n) => n + 1);
+              },
+            }, '卖出'),
             h('button', {
               className: 'htx-btn htx-btnSm',
               disabled: !(r.shares > 0),
               title: (r.shares > 0) ? `调整 ${r.name || r.symbol} 的成本价（记账修正：累计盈亏按新成本重算，现金与流水不变）` : '已清仓，无需调整成本',
-              onClick: () => { priceEditedRef.current = false; setForm({ symbol: r.symbol, shares: '', price: '' }); setCostVal(r.costPrice != null ? String(r.costPrice) : ''); setIntent({ side: 'cost', symbol: r.symbol, name: r.name }); },
+              onClick: () => {
+                ++sugSeqRef.current;
+                window.clearTimeout(sugTimerRef.current);
+                skipSugRef.current = symbolValRef.current !== r.symbol;
+                setSugLoading(false);
+                applySug([], '');
+                setResolvedStock({ code: r.symbol, name: r.name || r.symbol });
+                priceEditedRef.current = false;
+                setForm({ symbol: r.symbol, shares: '', price: '' });
+                setCostVal(r.costPrice != null ? String(r.costPrice) : '');
+                setIntent({ side: 'cost', symbol: r.symbol, name: r.name });
+              },
             }, '改成本')) },
       ];
       const items = data.value?.items || [];
@@ -2254,7 +2467,77 @@ window.__ModuleLoader__.load({
       ];
       return h('div', null,
         h('div', { className: 'htx-toolbar' },
-          h(Field, { label: '代码' }, h('input', { className: 'htx-input', style: { width: 110 }, placeholder: '600519', value: form.symbol, onChange: set('symbol') })),
+          h(Field, {
+            label: h('span', {
+              style: { maxWidth: 156, overflow: 'hidden', textOverflow: 'ellipsis', display: 'block', whiteSpace: 'nowrap' },
+              title: resolvedStock ? `${resolvedStock.code} ${resolvedStock.name}` : undefined,
+            }, resolvedStock?.name
+              ? `代码/名称 · ${resolvedStock.name}`
+              : (sugLoading ? '代码/名称 · 查询中…' : '代码/名称')),
+          },
+            h('div', { className: 'htx-sugWrap' },
+              h('input', {
+                ref: symbolInputRef,
+                className: 'htx-input',
+                style: { width: 156 },
+                placeholder: '代码或名称，如 茅台',
+                title: '支持 6 位代码（600519）或股票名称/拼音（贵州茅台 / 茅台 / gzmt），自动查代码并填充实时价',
+                value: form.symbol,
+                onChange: set('symbol'),
+                onFocus: onSymbolFocus,
+                onBlur: onSymbolBlur,
+                onKeyDown: async (e) => {
+                  if (e.isComposing || e.nativeEvent?.isComposing) return;
+                  if (sug.length) {
+                    if (e.key === 'ArrowDown') { e.preventDefault(); setSugIdx((i) => Math.min(i + 1, sug.length - 1)); return; }
+                    if (e.key === 'ArrowUp') { e.preventDefault(); setSugIdx((i) => Math.max(i - 1, 0)); return; }
+                    if (e.key === 'Escape') { e.preventDefault(); applySug([], ''); return; }
+                    if (e.key === 'Enter') { e.preventDefault(); pickSug(sug[sugIdx] || sug[0]); return; }
+                  }
+                  if (e.key === 'Enter' && !isCostIntent) {
+                    const q = form.symbol.trim();
+                    if (!q || extractPortfolioCode(q)) return;
+                    e.preventDefault();
+                    const localMatch = findUnambiguous(q, [], false);
+                    if (localMatch) { pickSug(localMatch); return; }
+                    window.clearTimeout(sugTimerRef.current);
+                    const seq = ++sugSeqRef.current;
+                    setSugLoading(true);
+                    try {
+                      const v = await api('suggest', { q, count: 8 });
+                      if (sugSeqRef.current !== seq || symbolValRef.current.trim() !== q) return;
+                      const hits = v.items || [];
+                      const match = findUnambiguous(q, hits, false);
+                      if (match) { pickSug(match); return; }
+                      if (hits.length > 1) {
+                        applySug(hits, q);
+                        notifyWarn(`「${q}」匹配到多只股票，请在下拉列表选择`);
+                        return;
+                      }
+                      notifyError(`未找到股票「${q}」，请确认名称或改用 6 位代码`);
+                    } catch (err) {
+                      if (sugSeqRef.current === seq) notifyError(err.message || String(err));
+                    } finally {
+                      if (sugSeqRef.current === seq) setSugLoading(false);
+                    }
+                  }
+                },
+              }),
+              sug.length ? h('div', { className: 'htx-sug', role: 'listbox', 'aria-label': '股票联想' },
+                sug.map((s, i) => {
+                  const held = items.find((x) => x.symbol === s.code && (x.shares || 0) > 0);
+                  return h('button', {
+                    key: s.code, type: 'button', role: 'option', 'aria-selected': i === sugIdx,
+                    className: 'htx-sugItem' + (i === sugIdx ? ' htx-sugOn' : ''),
+                    onMouseDown: (e) => e.preventDefault(),
+                    onMouseEnter: () => setSugIdx(i),
+                    onClick: () => pickSug(s),
+                  },
+                    h('span', { className: 'htx-sugCode' }, s.code),
+                    h('span', { className: 'htx-sugName' }, s.name),
+                    held ? h('span', { className: 'htx-sugBadge' }, `持仓 ${held.shares}`) : null,
+                    h('span', { className: 'htx-sugMeta' }, s.market.toUpperCase()));
+                })) : null)),
           h(Field, { label: '股数' }, h('span', { className: 'htx-stepper' },
             h('button', {
               type: 'button', className: 'htx-stepBtn',
@@ -2263,6 +2546,7 @@ window.__ModuleLoader__.load({
               onClick: () => stepShares(-100),
             }, '−'),
             h('input', {
+              ref: sharesInputRef,
               className: 'htx-stepInput', placeholder: '100',
               title: '买卖股数，可点两侧 −/+ 或按方向键 ↑/↓ 按整手（100 股）增减',
               value: form.shares, onChange: set('shares'),
@@ -2366,7 +2650,7 @@ window.__ModuleLoader__.load({
         // 数据优先：已有数据就一直显示表格，静默刷新只换数据
         data.value == null
           ? (data.error ? h(ErrorBox, { error: data.error }) : h(Spinner))
-          : !items.length ? h(Empty, { text: '模拟仓为空', hint: '在上方输入代码与股数，点击「买入」即可建仓（成交价留空按实时现价）' })
+          : !items.length ? h(Empty, { text: '模拟仓为空', hint: '在上方输入代码或股票名称与股数，点击「买入」即可建仓（成交价留空按实时现价）' })
           : h(DataTable, { columns, rows: displayRows, getKey: (r) => r.symbol, sort, onSortChange }),
         // 已了结持仓（清仓记录）：从成交流水重放的完整持仓周期。默认隐藏，点上方「已了结持仓」按钮展开
         showCleared && Array.isArray(data.value?.clearedHistory) && data.value.clearedHistory.length
@@ -3507,7 +3791,7 @@ POST /api
         op: 'portfolio.buy / sell / setCost / list / trades / daypnl / daypnlRecord / intraday / reset', title: '模拟仓 买卖 / 调成本价 / 查持仓 / 流水 / 每日盈亏 / 盘中趋势 / 重置',
         params: [
           ['op', 'string', '是', 'portfolio.buy / sell / setCost / list / trades / daypnl / daypnlRecord / intraday / reset'],
-          ['symbol', 'string', 'buy/sell/setCost 是', '6 位 A股代码'],
+          ['symbol', 'string', 'buy/sell/setCost 是', '6 位 A股代码或股票名称/拼音（自动查代码；多候选时请改用完整名称或代码）'],
           ['shares', 'number', 'buy/sell 是', '成交股数（正整数）'],
           ['price', 'number', '否', '成交价（元）；留空按实时现价成交'],
           ['costPrice', 'number', 'setCost 是', '新成本价（正数）；调整后累计盈亏 =（现价 − 新成本）× 股数 重算，现金与流水不变'],
@@ -3518,9 +3802,10 @@ POST /api
         req: `# 查询持仓（含现金账户、实时市值、当日盈亏与累计盈亏）
 GET /api?op=portfolio.list
 
-# 买入（成交价留空 = 实时现价）
+# 买入（支持代码或股票名称；成交价留空 = 实时现价）
 POST /api
 {"op":"portfolio.buy","args":{"symbol":"600519","shares":100}}
+{"op":"portfolio.buy","args":{"symbol":"贵州茅台","shares":100}}
 {"op":"portfolio.buy","args":{"symbol":"600519","shares":100,"price":1400}}
 
 # 卖出

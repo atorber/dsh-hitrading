@@ -944,7 +944,7 @@ export function apply(ctx) {
     parameters: {
       action: { type: 'string', required: true, enum: ['buy', 'sell', 'sentence', 'setCost', 'setCash', 'setInitial', 'sync', 'list', 'trades', 'daypnl', 'daypnlRecord', 'intraday', 'reset'], description: 'buy 买入 / sell 卖出 / sentence 一句话下单（如：买入胜宏科技500股价格145.11、卖出胜宏科技500股、清仓胜宏科技）/ setCost 调整持仓成本价 / setCash 修正可用现金（cash 目标值或 adjustment 增量）/ setInitial 修正初始资金（initial 目标值）/ sync 智能对齐实盘（按 holdings 反算补齐买卖流水，先 dryRun:true 预览）/ list 查看持仓 / trades 成交流水 / daypnl 查看每日盈亏记录 / daypnlRecord 记录（覆盖）当日盈亏 / intraday 查看盘中每分钟盈亏采样（9:25–15:00）/ reset 重置模拟仓' },
       text: { type: 'string', description: 'sentence 必填：一句话指令，如「买入胜宏科技500股价格145.11」「卖出胜宏科技500股价格145.11」「清仓胜宏科技」' },
-      symbol: { type: 'string', description: '6 位 A股代码（buy/sell/setCost 必填）' },
+      symbol: { type: 'string', description: '6 位 A股代码或股票名称/拼音（buy/sell/setCost 必填；传名称/拼音时自动查询代码，多候选时报错提示候选列表）' },
       shares: { type: 'integer', description: '股数（buy/sell 必填，正整数）' },
       price: { type: 'number', description: '成交价（可选，默认按实时现价成交）' },
       costPrice: { type: 'number', description: '新成本价（setCost 必填，正数；调整后累计盈亏按新成本重算，现金与流水不变）' },
