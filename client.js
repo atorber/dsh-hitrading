@@ -67,6 +67,13 @@ window.__ModuleLoader__.load({
 .htx-input{box-sizing:border-box;height:30px;padding:0 10px;border:.5px solid var(--dsw-alias-border-l3);border-radius:8px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:12.5px;outline:none;transition:border-color .12s}
 .htx-input:focus{border-color:var(--dsw-alias-state-business-primary)}
 .htx-input::placeholder{color:var(--dsw-alias-label-caption)}
+.htx-stepper{display:inline-flex;align-items:stretch;height:30px;border:.5px solid var(--dsw-alias-border-l3);border-radius:8px;overflow:hidden;background:var(--dsw-alias-bg-base);transition:border-color .12s}
+.htx-stepper:focus-within{border-color:var(--dsw-alias-state-business-primary)}
+.htx-stepBtn{flex:none;width:26px;border:none;background:0 0;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;line-height:1;cursor:pointer;padding:0;display:inline-flex;align-items:center;justify-content:center;transition:background-color .1s,color .1s}
+.htx-stepBtn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.htx-stepBtn:disabled{opacity:.35;cursor:default}
+.htx-stepInput{box-sizing:border-box;width:68px;height:100%;padding:0 6px;border:none;border-left:.5px solid var(--dsw-alias-border-l3);border-right:.5px solid var(--dsw-alias-border-l3);background:0 0;color:var(--dsw-alias-label-primary);font:inherit;font-size:12.5px;text-align:right;font-variant-numeric:tabular-nums;outline:none}
+.htx-stepInput::placeholder{color:var(--dsw-alias-label-caption)}
 .htx-btn{height:30px;padding:0 14px;border:1px solid var(--dsw-alias-border-l3);border-radius:8px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:12.5px;cursor:pointer;transition:background-color .1s}
 .htx-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}
 .htx-btn:disabled{opacity:.45;cursor:default}
@@ -2039,12 +2046,58 @@ window.__ModuleLoader__.load({
       const [intent, setIntent] = useState(null); // { side:'buy'|'sell'|'cost', symbol, name } 行内按钮预填的意图
       const [costVal, setCostVal] = useState('');
       const [sentVal, setSentVal] = useState('');
+      const [quoteLoading, setQuoteLoading] = useState(false);
+      const [quoteTick, setQuoteTick] = useState(0); // 行内「加仓/卖出」再次点同一股票时触发刷新实时价
+      const priceEditedRef = useRef(false); // 用户是否手动改过成交价（手动改过则不被自动行情覆盖）
+      const quoteSeqRef = useRef(0);
+      const itemsRef = useRef([]);
       const trades = useData(() => (showTrades ? api('portfolio.trades') : Promise.resolve(null)), [showTrades]);
       const daily = useData(() => (showDaily ? api('portfolio.daypnl') : Promise.resolve(null)), [showDaily]);
       const data = useData(() => api('portfolio.list'), [], { refreshMs: 15000 });
+      itemsRef.current = data.value?.items || [];
       // 盘中盈亏趋势：15s 静默轮询（采样端每分钟落点，图随刷新前移）
       const intraday = useData(() => api('portfolio.intraday'), [], { refreshMs: 15000 });
-      const set = (k) => (e) => { if (k === 'symbol' && intent) { setIntent(null); setCostVal(''); } setForm((f) => ({ ...f, [k]: e.target.value })); };
+      const set = (k) => (e) => {
+        const val = e.target.value;
+        if (k === 'symbol') {
+          if (intent) { setIntent(null); setCostVal(''); }
+          priceEditedRef.current = false;
+          setForm((f) => ({ ...f, symbol: val, price: '' }));
+          return;
+        }
+        if (k === 'price') priceEditedRef.current = true;
+        setForm((f) => ({ ...f, [k]: val }));
+      };
+      // 整手（100 股）加减：空值按 +100 起步；减仓时步进不低于最小有效股数
+      const stepShares = (delta) => setForm((f) => {
+        const cur = Math.max(0, Math.floor(Number(f.shares)) || 0);
+        const next = delta > 0 ? cur + delta : Math.max(cur > 100 ? cur + delta : 100, 1);
+        return { ...f, shares: String(next) };
+      });
+      // 代码满 6 位时默认自动填充当前实时价格（先秒填持仓表缓存现价，再拉取最新实时行情刷新；若用户已手改则不覆盖）
+      const symbolCode = form.symbol.trim();
+      const isCostIntent = intent?.side === 'cost';
+      useEffect(() => {
+        const seq = ++quoteSeqRef.current;
+        if (isCostIntent || !/^\d{6}$/.test(symbolCode)) {
+          setQuoteLoading(false);
+          return;
+        }
+        const held = itemsRef.current.find((it) => it.symbol === symbolCode);
+        if (held?.price != null && !priceEditedRef.current) {
+          setForm((f) => (f.symbol.trim() === symbolCode && !priceEditedRef.current ? { ...f, price: String(held.price) } : f));
+        }
+        setQuoteLoading(true);
+        api('quote', { symbols: [symbolCode] }).then((res) => {
+          if (quoteSeqRef.current !== seq) return;
+          const p = res?.quotes?.[0]?.price;
+          if (p != null && p > 0 && !priceEditedRef.current) {
+            setForm((f) => (f.symbol.trim() === symbolCode && !priceEditedRef.current ? { ...f, price: String(p) } : f));
+          }
+        }).catch(() => { /* 拉取失败不阻断下单，留空提交仍按实时现价成交 */ }).finally(() => {
+          if (quoteSeqRef.current === seq) setQuoteLoading(false);
+        });
+      }, [symbolCode, quoteTick, isCostIntent]);
       const trade = async (side) => {
         const code = form.symbol.trim();
         if (!/^\d{6}$/.test(code)) { notifyError('请输入 6 位股票代码'); return; }
@@ -2055,6 +2108,7 @@ window.__ModuleLoader__.load({
         setBusy(side);
         try {
           const r = await api(`portfolio.${side}`, { symbol: code, shares, price });
+          priceEditedRef.current = false;
           setForm({ symbol: '', shares: '', price: '' });
           setIntent(null);
           data.reload();
@@ -2130,15 +2184,15 @@ window.__ModuleLoader__.load({
         { label: '', render: (r) => h('span', { className: 'htx-rowBtns' },
             h('button', {
               className: 'htx-btn htx-btnSm htx-btnAccent',
-              title: `给 ${r.name || r.symbol} 加仓：预填代码，输入追加股数后点「买入」（成本按加权平均更新）`,
-              onClick: () => { setForm({ symbol: r.symbol, shares: '', price: '' }); setIntent({ side: 'buy', symbol: r.symbol, name: r.name }); },
+              title: `给 ${r.name || r.symbol} 加仓：预填代码与实时现价，输入追加股数后点「买入」（成本按加权平均更新）`,
+              onClick: () => { priceEditedRef.current = false; setForm({ symbol: r.symbol, shares: '', price: r.price != null ? String(r.price) : '' }); setIntent({ side: 'buy', symbol: r.symbol, name: r.name }); setQuoteTick((n) => n + 1); },
             }, '加仓'),
-            h('button', { className: 'htx-btn htx-btnSm htx-btnDanger', disabled: !(r.shares > 0), title: (r.shares > 0) ? `卖出 ${r.name || r.symbol}` : '已清仓，无可卖持仓', onClick: () => { setForm({ symbol: r.symbol, shares: String(r.shares), price: '' }); setIntent({ side: 'sell', symbol: r.symbol, name: r.name }); } }, '卖出'),
+            h('button', { className: 'htx-btn htx-btnSm htx-btnDanger', disabled: !(r.shares > 0), title: (r.shares > 0) ? `卖出 ${r.name || r.symbol}：预填代码、持仓股数与实时现价` : '已清仓，无可卖持仓', onClick: () => { priceEditedRef.current = false; setForm({ symbol: r.symbol, shares: String(r.shares), price: r.price != null ? String(r.price) : '' }); setIntent({ side: 'sell', symbol: r.symbol, name: r.name }); setQuoteTick((n) => n + 1); } }, '卖出'),
             h('button', {
               className: 'htx-btn htx-btnSm',
               disabled: !(r.shares > 0),
               title: (r.shares > 0) ? `调整 ${r.name || r.symbol} 的成本价（记账修正：累计盈亏按新成本重算，现金与流水不变）` : '已清仓，无需调整成本',
-              onClick: () => { setForm({ symbol: r.symbol, shares: '', price: '' }); setCostVal(r.costPrice != null ? String(r.costPrice) : ''); setIntent({ side: 'cost', symbol: r.symbol, name: r.name }); },
+              onClick: () => { priceEditedRef.current = false; setForm({ symbol: r.symbol, shares: '', price: '' }); setCostVal(r.costPrice != null ? String(r.costPrice) : ''); setIntent({ side: 'cost', symbol: r.symbol, name: r.name }); },
             }, '改成本')) },
       ];
       const items = data.value?.items || [];
@@ -2185,8 +2239,29 @@ window.__ModuleLoader__.load({
       return h('div', null,
         h('div', { className: 'htx-toolbar' },
           h(Field, { label: '代码' }, h('input', { className: 'htx-input', style: { width: 110 }, placeholder: '600519', value: form.symbol, onChange: set('symbol') })),
-          h(Field, { label: '股数' }, h('input', { className: 'htx-input', style: { width: 90 }, placeholder: '100', value: form.shares, onChange: set('shares') })),
-          h(Field, { label: '成交价' }, h('input', { className: 'htx-input', style: { width: 100 }, placeholder: '现价', title: '留空按实时现价成交，可输入指定价格（限价模拟）', value: form.price, onChange: set('price') })),
+          h(Field, { label: '股数' }, h('span', { className: 'htx-stepper' },
+            h('button', {
+              type: 'button', className: 'htx-stepBtn',
+              disabled: busy != null || (Math.floor(Number(form.shares)) || 0) <= 100,
+              title: '减少 1 手（−100 股）', 'aria-label': '减少 100 股',
+              onClick: () => stepShares(-100),
+            }, '−'),
+            h('input', {
+              className: 'htx-stepInput', placeholder: '100',
+              title: '买卖股数，可点两侧 −/+ 或按方向键 ↑/↓ 按整手（100 股）增减',
+              value: form.shares, onChange: set('shares'),
+              onKeyDown: (e) => {
+                if (e.key === 'ArrowUp') { e.preventDefault(); stepShares(100); }
+                else if (e.key === 'ArrowDown') { e.preventDefault(); if ((Math.floor(Number(form.shares)) || 0) > 100) stepShares(-100); }
+              },
+            }),
+            h('button', {
+              type: 'button', className: 'htx-stepBtn',
+              disabled: busy != null,
+              title: '增加 1 手（+100 股）', 'aria-label': '增加 100 股',
+              onClick: () => stepShares(100),
+            }, '+'))),
+          h(Field, { label: '成交价' }, h('input', { className: 'htx-input', style: { width: 100 }, placeholder: quoteLoading ? '获取现价…' : '现价', title: '默认自动填充当前实时现价，可手动修改（留空提交仍按实时现价成交）', value: form.price, onChange: set('price') })),
           tradeBtn('buy', '买入'),
           tradeBtn('sell', '卖出'),
           h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, marginLeft: 6 } },
