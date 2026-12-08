@@ -19,9 +19,13 @@ git push origin main --follow-tags
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-08
+
 - **修复盘中盈亏采样缺失 `11:30` 与 `15:00` 收盘点**：此前定时器与 `captureIntradayPnl` 判断午休使用 `m >= 11:30`、判断收盘使用 `m >= 15:00`，导致午盘最后一条停在 `11:29`、尾盘停在 `14:59`；现改为闭区间采样（`9:25–11:30`、`13:00–15:00`，仅跳过 `11:31–12:59` 午休），同时 `minutes` 改用 `Math.floor(bjMin)` 与 `t` 严格对齐（防止 `11:30:35` 四舍五入为 `691` 导致分时图压缩轴回跳），并补齐当日 `11:30` 午盘收盘点。
 
 - **模拟仓买卖表单体验优化**：股数输入框新增整手（±100 股）步进按钮（`−` / `+`）并支持方向键 `↑` / `↓` 按整手增减；输入 6 位代码或点击持仓行「加仓」「卖出」时，成交价默认自动填充当前实时价格，并支持 `−` / `+` 按钮及方向键 `↑` / `↓` 按最小变动价位（A股 0.01 元、场内基金 0.001 元，按住 Shift 为 10 倍步长）微调（手动改价或步进后不被自动行情覆盖，留空提交仍按实时现价成交）。
+
+- **模拟仓置顶与持仓列增强**：将「模拟仓」移至控制台首个标签页并设为默认打开页；持仓表「持股」列改为「最新/昨日」展示（`portfolio.list` 每行新增 `prevShares` 日初持股字段，清晰区分今日加减仓与清仓）。
 
 - **模拟仓新增「操作盈亏增量」统计口径（以昨日持仓为基准）**：衡量今日买卖操作相对「今日不操作」带来的当日盈亏差异。逐持仓新增 `baseDayPnl`（昨日持仓不操作时的当日盈亏 = `(现价 − 昨收) × 昨日持股`）与 `opDayPnl`（今日操作盈亏增量 = `dayPnl − baseDayPnl` = `今日买入×(现价−买入均价) + 今日卖出×(卖出均价−现价)`，含今日清仓墓碑行）；账户汇总新增 `totalBaseDayPnl` 与 `totalOpDayPnl`（严格满足 `totalDayPnl = totalBaseDayPnl + totalOpDayPnl`），并同步写入 `daily` 每日盈亏快照与 `intraday` 盘中采样。控制台新增「操作盈亏增量」指标卡（附副标「不操作」对照）、持仓表「操作增量」列、每日盈亏记录「不操作盈亏/操作增量」列与盘中趋势图悬停提示；Agent 文本输出、`skills/hitrading/SKILL.md` 与内置 API 文档同步。
 
@@ -121,7 +125,8 @@ git push origin main --follow-tags
 
 首个公开版本：11 个 Agent 工具 + 11-Tab 控制台 + 独立本地 HTTP 服务（默认 8099），SQLite 持久化自选/持仓/预警，纯分析不下单。
 
-[Unreleased]: https://github.com/atorber/dsh-hitrading/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/atorber/dsh-hitrading/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/atorber/dsh-hitrading/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/atorber/dsh-hitrading/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/atorber/dsh-hitrading/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/atorber/dsh-hitrading/compare/v1.2.0...v1.3.0
