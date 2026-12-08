@@ -4027,6 +4027,7 @@ node server.js          # 默认 http://127.0.0.1:8099
 
     // ---------- App ----------
     const TABS = [
+      { id: 'portfolio', label: '模拟仓', group: 'work', render: () => h(PortfolioView) },
       { id: 'market', label: '自选', group: 'work', render: () => h(MarketView) },
       { id: 'energy', label: '量能', group: 'work', render: () => h(EnergyView) },
       { id: 'powerful', label: '强势股', group: 'work', render: () => h(PowerfulView) },
@@ -4036,7 +4037,6 @@ node server.js          # 默认 http://127.0.0.1:8099
       { id: 'news', label: '快讯', group: 'work', render: () => h(NewsFlashView) },
       { id: 'announcement', label: '公告', group: 'work', render: () => h(AnnouncementView) },
       { id: 'weibo', label: '微博', group: 'work', render: () => h(WeiboView) },
-      { id: 'portfolio', label: '模拟仓', group: 'work', render: () => h(PortfolioView) },
       { id: 'screen', label: '选股', group: 'work', render: () => h(ScreenView) },
       { id: 'backtest', label: '回测', group: 'work', render: () => h(BacktestView) },
       { id: 'alerts', label: '预警', group: 'work', render: () => h(AlertsView) },
@@ -4100,7 +4100,7 @@ node server.js          # 默认 http://127.0.0.1:8099
     }
 
     function Console() {
-      const [tab, setTab] = useState('market');
+      const [tab, setTab] = useState(TABS[0].id);
       const active = TABS.find((t) => t.id === tab);
       const workTabs = TABS.filter((t) => t.group === 'work');
       const refTabs = TABS.filter((t) => t.group === 'ref');
