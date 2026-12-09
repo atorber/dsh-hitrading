@@ -308,10 +308,29 @@ function renderDayRecord(v) {
 function renderDayPnlList(v) {
   const sign = (n) => (n == null ? '-' : `${n >= 0 ? '+' : ''}${n}`);
   const items = v.items || [];
-  const head = items.length
-    ? `模拟仓每日盈亏记录（最近 ${items.length} 天，最近在前）。今日：${v.today}${items[0]?.date === v.today ? '（已记录）' : '（未记录）'}\n`
+  const monthly = Array.isArray(v.monthly) ? v.monthly : [];
+  const head = items.length || monthly.length
+    ? `模拟仓每日盈亏记录（${v.month ? `${v.month}，` : ''}最近 ${items.length} 天${v.totalDays != null && v.totalDays !== items.length ? ` / 共 ${v.totalDays} 天` : ''}，最近在前）。今日：${v.today}${items[0]?.date === v.today ? '（已记录）' : '（未记录）'}\n`
     : '';
-  if (!items.length) return `${head}暂无每日盈亏记录。交易日 15:00 后自动记录；也可手动执行 daypnlRecord 记录当日账户盈亏。`;
+  if (!items.length && !monthly.length) return `${head}暂无每日盈亏记录。交易日 15:00 后自动记录；也可手动执行 daypnlRecord 记录当日账户盈亏。`;
+  const monthlyRows = monthly.map((m) => {
+    const opParts = [];
+    if (m.totalBaseDayPnl != null) opParts.push(`不操作 ${sign(m.totalBaseDayPnl)}`);
+    if (m.totalOpDayPnl != null) opParts.push(`操作增量 ${sign(m.totalOpDayPnl)}${m.opDays < m.days ? `(${m.opDays}/${m.days}天)` : ''}`);
+    const opNote = opParts.length ? `（${opParts.join('，')}）` : '';
+    const bw = m.bestDay && m.worstDay
+      ? (m.bestDay.date === m.worstDay.date
+          ? `单日 ${m.bestDay.date.slice(5)} ${sign(m.bestDay.totalDayPnl)}`
+          : `最佳 ${m.bestDay.date.slice(5)} ${sign(m.bestDay.totalDayPnl)} / 最差 ${m.worstDay.date.slice(5)} ${sign(m.worstDay.totalDayPnl)}`)
+      : '-';
+    return [
+      m.month,
+      `月累计盈亏 ${sign(m.totalDayPnl)}${opNote}`,
+      `${m.days} 天（${m.winDays ?? 0}盈 ${m.lossDays ?? 0}亏${m.flatDays > 0 ? ` ${m.flatDays}平` : ''}）`,
+      bw,
+      `月末总资产 ${m.endAssets ?? '-'}`,
+    ].join(' | ');
+  });
   const rows = items.map((r) => [
     r.date,
     `当日盈亏 ${sign(r.totalDayPnl)}`,
@@ -321,7 +340,12 @@ function renderDayPnlList(v) {
     `持仓 ${r.positions ?? 0} 只`,
     r.source === 'auto' ? '自动' : '手动',
   ].join(' | '));
-  return `${head}\n${rows.join('\n')}\n\n记录口径：当日盈亏为该日收盘时点的账户当日盈亏合计（分段计算：昨日持仓按昨收、今日成交按成交价）；操作增量 = 当日盈亏 − 昨日持仓不操作盈亏；来源 auto=收盘自动记录，manual=手动记录。`;
+  const parts = [head];
+  if (monthlyRows.length) parts.push(`按月累计（共 ${monthlyRows.length} 个月，最近在前）：\n${monthlyRows.join('\n')}\n`);
+  if (rows.length) parts.push(`每日明细：\n${rows.join('\n')}`);
+  else if (v.month) parts.push(`${v.month} 暂无每日明细。`);
+  parts.push('\n记录口径：当日盈亏为该日收盘时点的账户当日盈亏合计（分段计算：昨日持仓按昨收、今日成交按成交价）；操作增量 = 当日盈亏 − 昨日持仓不操作盈亏；来源 auto=收盘自动记录，manual=手动记录。');
+  return parts.join('\n');
 }
 
 // 盘中每分钟盈亏采样：白话趋势摘要（点数、最新值、当日最高/最低及时间）
@@ -965,6 +989,7 @@ export function apply(ctx) {
       price: { type: 'number', description: '成交价（可选，默认按实时现价成交）' },
       costPrice: { type: 'number', description: '新成本价（setCost 必填，正数；调整后累计盈亏按新成本重算，现金与流水不变）' },
       count: { type: 'integer', description: 'daypnl/trades 返回条数，默认 30' },
+      month: { type: 'string', description: 'daypnl 按月份筛选（YYYY-MM，可选）' },
       date: { type: 'string', description: 'intraday 采样日期（YYYY-MM-DD，缺省今天）' },
       keepPositions: { type: 'boolean', description: 'reset 时是否保留现有持仓（默认 false 清空）' },
       holdings: { type: 'array', items: { type: 'object', additionalProperties: true, properties: { symbol: { type: 'string' }, shares: { type: 'number' }, costPrice: { type: 'number' }, realizedPnl: { type: 'number' }, name: { type: 'string' } } }, description: 'sync 必填：目标持仓快照数组 [{symbol,shares,costPrice,realizedPnl?}, ...]；shares=0 表示已清仓，realizedPnl 为截图累计盈亏（用于反推卖价）' },
@@ -981,7 +1006,7 @@ export function apply(ctx) {
         text: v.cashAdjusted || v.initialAdjusted ? renderAccountAdjusted(v) : (v.costAdjusted ? renderCostAdjusted(v) : (v.side ? renderTradeFill(v) : (v.source ? renderDayRecord(v) : (Array.isArray(v.plans) ? renderPortfolioSync(v) : (v.max !== undefined && Array.isArray(v.items) ? renderIntraday(v) : (v.today && Array.isArray(v.items) ? renderDayPnlList(v) : (Array.isArray(v.items) && v.items[0]?.side ? renderTrades(v) : renderPortfolio(v)))))))),
       }],
     },
-    execute: ({ action, text, symbol, shares, price, costPrice, date, keepPositions, holdings, dryRun, cash, initial, adjustment, includeCleared }) => runOp(`portfolio.${action}`, { text, symbol, shares, price, costPrice, date, keepPositions, holdings, dryRun, cash, initial, adjustment, includeCleared }, tables),
+    execute: ({ action, text, symbol, shares, price, costPrice, count, month, date, keepPositions, holdings, dryRun, cash, initial, adjustment, includeCleared }) => runOp(`portfolio.${action}`, { text, symbol, shares, price, costPrice, count, month, date, keepPositions, holdings, dryRun, cash, initial, adjustment, includeCleared }, tables),
     presentCall: (a) => ({ card: 'generic', title: '模拟仓', rawInput: a }),
   }));
 

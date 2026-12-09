@@ -19,6 +19,10 @@ git push origin main --follow-tags
 
 ## [Unreleased]
 
+- **每日盈亏记录新增按月累计统计与展示**：
+  - 后端与工具（`lib/ops.js`、`index.js`）：`portfolio.daypnl` 在全量 `daily` 记录上按月聚合输出 `monthly[]`（含记录天数、盈/亏天、月累计盈亏、全月齐全时才汇总的不操作盈亏、操作增量及覆盖天数、最佳/最差单日与月末总资产/现金，不受 `count` 截断影响），并支持可选 `month`（`YYYY-MM`）参数筛选明细；`renderDayPnlList` 同步在明细前输出按月累计段落，`hitrading_portfolio` 新增 `month` 并透传 `count`。
+  - 控制台（`client.js`）：「每日盈亏」面板在明细上方新增「按月累计」汇总表（含多月底部的「全部合计」行），点击任一月份行即可筛选下方每日明细、再次点击或点「显示全部月份」还原；内置 API 文档同步更新。
+
 - **模拟仓水位新增与科创50、创业板指的同口径对比**：
   - 指数分时与水位对照（`lib/energy.js`、`lib/ops.js`）：`fetchIndexIntraday` 新增等长交易分钟序列 `minutes`（完整交易日缓存 5 分钟、盘中缓存 1 分钟）；`portfolio.intraday` 将原单一沪深300 `indexWater`（保留兼容）扩展为 `indexWaters`（`hs300` 沪深300、`kcb50` 科创50、`cybz` 创业板指），并行拉取并严格按账户最后采样时刻 `last.minutes` 截断计算同口径日内水位与 `series[{m, w}]` 分时序列（避免早盘/上午预知午后极值或跨午休分钟错位；单指数失败或全天平盘自动降级/中性 50）。
   - 趋势图与控制台展示（`client.js`）：`PnlChart` 新增右轴 `0%/50%/100%` 指数水位刻度并与账户日内高低锚点对齐绘制三指数虚线曲线（`cybz` 改用青色 `#0891b2` 区分均值线 `#b8860b`），悬停气泡与顶部水位徽章行同步展示沪深300 / 科创50 / 创业板指水位及强弱差值；内置 API 文档、Agent 文本渲染（`index.js` `renderIntraday`）与 `skills/hitrading/SKILL.md` 同步更新。

@@ -300,7 +300,7 @@ curl -s -X POST http://127.0.0.1:8099/api -H "Content-Type: application/json" \
 
 盘中盈亏采样：交易日交易时段（9:25–11:30、13:00–15:00）每分钟自动落盘一个点，午休 11:30–13:00 不采样（独立 `intraday` 表，key=`日期:hh:mm`，同分钟幂等）；行情取数失败的分钟**跳过不落盘**（避免把取数失败记成当日盈亏 0，趋势图自然跨过缺口）；「持仓空 + 现金=初始资金 + 无盈亏」判定为账本未就绪（进程重启后首个采样曾读到空库）同样**跳过不落盘**，收盘记录遇此抛错由下一分钟重试；`intraday` 返回 `{date today items[] max min first last close sampledAt range water waterReliable drawdown indexWater indexWaters}`，`items` 按 `minutes` 升序（`t`=`hh:mm`、`minutes`=分钟数、`totalDayPnl`/`totalAssets` 等），`max`/`min` 为当日最高/最低采样点（前端趋势图据此标注），`close` 为该日收盘记录（若有），`water` 为账户当前当日盈亏水位（0~100%），`drawdown` 为峰值回撤金额（元），`indexWaters` 并行返回 **沪深300（`hs300`）、科创50（`kcb50`）、创业板指（`cybz`）** 截至最后采样时刻的同口径日内水位与分时水位序列 `series[{m, w}]`（单指数失败不影响其它；`indexWater` 为兼容字段，同 `indexWaters.hs300.water`）。
 
-每日盈亏记录：交易日 15:00 后自动记录当日账户快照（`date` 唯一，同日手动记录覆盖，不覆盖自动之外的逻辑见下）；`daypnl` 列表返回 `items[]`（`date cash totalValue totalAssets totalPnl totalDayPnl totalBaseDayPnl totalOpDayPnl positions recordedAt source`，最近在前）与 `today`；`daypnlRecord` 手动一键记录/覆盖当日记录，回执含 `overwritten` 与 `prevTotalDayPnl`。当日盈亏为该时点的账户当日盈亏合计（分段口径同上）。
+每日盈亏记录：交易日 15:00 后自动记录当日账户快照（`date` 唯一，同日手动记录覆盖，不覆盖自动之外的逻辑见下）；`daypnl` 支持可选 `month`（`YYYY-MM`）过滤与 `count` 条数上限（默认 30、上限 500），返回 `items[]`（`date cash totalValue totalAssets totalPnl totalDayPnl totalBaseDayPnl totalOpDayPnl positions recordedAt source`，最近在前）、`monthly[]`（**按月全量累计，不受 `count`/`month` 截断影响**：`month days pnlDays totalDayPnl baseDays totalBaseDayPnl opDays totalOpDayPnl winDays lossDays flatDays bestDay worstDay endAssets endCash firstDate lastDate`；`totalBaseDayPnl` 仅整月全覆盖时汇总，否则 `null`）、`totalDays` 与 `today`；`daypnlRecord` 手动一键记录/覆盖当日记录，回执含 `overwritten` 与 `prevTotalDayPnl`。当日盈亏为该时点的账户当日盈亏合计（分段口径同上）。
 
 ### 预警
 

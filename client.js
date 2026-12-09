@@ -2092,6 +2092,7 @@ window.__ModuleLoader__.load({
       const [sort, setSort] = useState({ key: null, dir: null });
       const [showTrades, setShowTrades] = useState(false);
       const [showDaily, setShowDaily] = useState(false);
+      const [dailyMonth, setDailyMonth] = useState(null); // 每日盈亏月度筛选（null=全部 | 'YYYY-MM'）
       const [showCleared, setShowCleared] = useState(false); // 已了结持仓（清仓周期）默认隐藏，与流水/每日盈亏同排切换
       const [intent, setIntent] = useState(null); // { side:'buy'|'sell'|'cost', symbol, name } 行内按钮预填的意图
       const [costVal, setCostVal] = useState('');
@@ -2115,7 +2116,7 @@ window.__ModuleLoader__.load({
       const itemsRef = useRef([]);
       symbolValRef.current = form.symbol;
       const trades = useData(() => (showTrades ? api('portfolio.trades') : Promise.resolve(null)), [showTrades]);
-      const daily = useData(() => (showDaily ? api('portfolio.daypnl') : Promise.resolve(null)), [showDaily]);
+      const daily = useData(() => (showDaily ? api('portfolio.daypnl', { count: 500 }) : Promise.resolve(null)), [showDaily]);
       const data = useData(() => api('portfolio.list'), [], { refreshMs: 15000 });
       itemsRef.current = data.value?.items || [];
       // 盘中盈亏趋势：15s 静默轮询（采样端每分钟落点，图随刷新前移）
@@ -2765,29 +2766,133 @@ window.__ModuleLoader__.load({
                   h('td', { className: 'htx-num' }, fmt(t.shares)),
                   h('td', { className: 'htx-num' }, fmt(t.amount))))))
             : h('p', { className: 'htx-meta' }, '暂无成交记录')) : null,
-        showDaily ? h('div', { style: { marginTop: 12 } },
-          h('div', { className: 'htx-row', style: { marginBottom: 6 } },
-            h('p', { className: 'htx-metricLabel', style: { marginBottom: 0 } }, '每日盈亏记录（交易日 15:00 后自动记录，最近在前）'),
-            h('button', {
-              className: 'htx-btn htx-btnSm htx-btnPrimary', disabled: busy != null, onClick: recordDaily,
-              title: '记录当前时点的账户当日盈亏快照（当日盈亏+总资产+现金）；今日已有记录则覆盖',
-            }, busy === 'dayrec' ? '记录中…' : (daily.value?.items?.some((r) => r.date === daily.value.today) ? '重新记录今日（覆盖）' : '记录今日盈亏')),
-            h('span', { className: 'htx-meta' }, daily.value ? `已记录 ${daily.value.items.length} 天` : '')),
-          daily.error ? h(ErrorBox, { error: daily.error })
-            : !daily.value ? h(Spinner)
-            : daily.value.items.length ? h('table', { className: 'htx-table' },
-                h('thead', null, h('tr', null, ['日期', '当日盈亏', '不操作盈亏', '操作增量', '总资产', '现金', '持仓数', '来源', '记录时间'].map((t) => h('th', { key: t }, t)))),
-                h('tbody', null, daily.value.items.map((r) => h('tr', { key: r.date, style: r.date === daily.value.today ? { fontWeight: 600 } : undefined },
-                  h('td', null, r.date),
-                  h('td', { className: 'htx-num ' + ((r.totalDayPnl ?? 0) >= 0 ? 'htx-up' : 'htx-down') }, r.totalDayPnl == null ? '-' : `${r.totalDayPnl >= 0 ? '+' : ''}${fmt(r.totalDayPnl)}`),
-                  h('td', { className: 'htx-num ' + (r.totalBaseDayPnl == null ? '' : r.totalBaseDayPnl >= 0 ? 'htx-up' : 'htx-down') }, r.totalBaseDayPnl == null ? '-' : `${r.totalBaseDayPnl >= 0 ? '+' : ''}${fmt(r.totalBaseDayPnl)}`),
-                  h('td', { className: 'htx-num ' + (r.totalOpDayPnl == null || r.totalOpDayPnl === 0 ? '' : r.totalOpDayPnl > 0 ? 'htx-up' : 'htx-down') }, r.totalOpDayPnl == null ? '-' : `${r.totalOpDayPnl > 0 ? '+' : ''}${fmt(r.totalOpDayPnl)}`),
-                  h('td', { className: 'htx-num' }, fmt(r.totalAssets)),
-                  h('td', { className: 'htx-num' }, fmt(r.cash)),
-                  h('td', { className: 'htx-num' }, String(r.positions ?? '-')),
-                  h('td', null, r.source === 'auto' ? '自动' : '手动'),
-                  h('td', { className: 'htx-meta' }, bjStamp(r.recordedAt, 16, 5) || '-')))))
-            : h('p', { className: 'htx-meta' }, '暂无每日盈亏记录。点击「记录今日盈亏」手动记录，或等交易日 15:00 后自动记录。')) : null);
+        showDaily ? (() => {
+          const dv = daily.value;
+          const monthly = dv?.monthly || [];
+          const activeMonth = dailyMonth && monthly.some((m) => m.month === dailyMonth) ? dailyMonth : null;
+          const dailyRows = dv?.items ? (activeMonth ? dv.items.filter((r) => r.date.startsWith(activeMonth)) : dv.items) : [];
+          const fmtSigned = (n, plusZero = true) => (n == null ? '-' : `${n > 0 || (plusZero && n === 0) ? '+' : ''}${fmt(n)}`);
+          const pnlCls = (n, zeroPlain = false) => (n == null || (zeroPlain && n === 0) ? '' : n >= 0 ? 'htx-up' : 'htx-down');
+          return h('div', { style: { marginTop: 12 } },
+            h('div', { className: 'htx-row', style: { marginBottom: 6 } },
+              h('p', { className: 'htx-metricLabel', style: { marginBottom: 0 } }, '每日盈亏记录（交易日 15:00 后自动记录，最近在前）'),
+              h('button', {
+                className: 'htx-btn htx-btnSm htx-btnPrimary', disabled: busy != null, onClick: recordDaily,
+                title: '记录当前时点的账户当日盈亏快照（当日盈亏+总资产+现金）；今日已有记录则覆盖',
+              }, busy === 'dayrec' ? '记录中…' : (dv?.items?.some((r) => r.date === dv.today) ? '重新记录今日（覆盖）' : '记录今日盈亏')),
+              h('span', { className: 'htx-meta' }, dv ? `已记录 ${dv.totalDays ?? dv.items.length} 天${monthly.length ? ` · ${monthly.length} 个月` : ''}` : '')),
+            daily.error ? h(ErrorBox, { error: daily.error })
+              : !dv ? h(Spinner)
+              : dv.items.length ? h('div', null,
+                  monthly.length ? h('div', { style: { marginBottom: 12 } },
+                    h('div', { className: 'htx-row', style: { marginBottom: 6 } },
+                      h('p', { className: 'htx-metricLabel', style: { marginBottom: 0 } }, `按月累计（共 ${monthly.length} 个月，最近在前 · 点击月份可筛选下方每日明细）`),
+                      activeMonth ? h('button', { className: 'htx-btn htx-btnSm', onClick: () => setDailyMonth(null) }, '显示全部月份') : null),
+                    h('table', { className: 'htx-table' },
+                      h('thead', null, h('tr', null, [
+                        { label: '月份' },
+                        { label: '记录天数', align: 'right' },
+                        { label: '盈/亏天', align: 'right' },
+                        { label: '月累计盈亏', align: 'right' },
+                        { label: '不操作盈亏', align: 'right' },
+                        { label: '操作增量', align: 'right' },
+                        { label: '最佳 / 最差单日', align: 'right' },
+                        { label: '月末总资产', align: 'right' },
+                      ].map((c) => h('th', { key: c.label, className: c.align === 'right' ? 'htx-num' : undefined }, c.label)))),
+                      h('tbody', null, monthly.map((m) => {
+                        const isSel = activeMonth === m.month;
+                        const isCur = m.month === dv.today?.slice(0, 7);
+                        const hasPartialBase = m.baseDays > 0 && m.baseDays < m.days;
+                        const hasPartialOp = m.opDays > 0 && m.opDays < m.days;
+                        const dayRangeTip = m.bestDay && m.worstDay
+                          ? `最佳 ${m.bestDay.date}：${fmtSigned(m.bestDay.totalDayPnl)}\n最差 ${m.worstDay.date}：${fmtSigned(m.worstDay.totalDayPnl)}`
+                          : undefined;
+                        return h('tr', {
+                          key: m.month,
+                          onClick: () => setDailyMonth((cur) => (cur === m.month ? null : m.month)),
+                          title: isSel ? '点击取消筛选，显示全部每日明细' : `点击筛选 ${m.month} 的每日明细`,
+                          style: {
+                            cursor: 'pointer',
+                            fontWeight: isCur ? 600 : undefined,
+                            background: isSel ? 'color-mix(in srgb,var(--dsw-alias-state-business-primary) 10%,transparent)' : undefined,
+                          },
+                        },
+                          h('td', null, m.month, isSel ? h('span', { className: 'htx-meta', style: { marginLeft: 6, fontSize: 10.5 } }, '已选') : null),
+                          h('td', { className: 'htx-num' }, String(m.days)),
+                          h('td', { className: 'htx-num', title: m.flatDays > 0 ? `${m.winDays} 盈 / ${m.lossDays} 亏 / ${m.flatDays} 平` : undefined }, `${m.winDays ?? 0}盈 / ${m.lossDays ?? 0}亏`),
+                          h('td', { className: `htx-num ${pnlCls(m.totalDayPnl)}`, style: { fontWeight: 600 }, title: dayRangeTip }, fmtSigned(m.totalDayPnl)),
+                          h('td', {
+                            className: `htx-num ${pnlCls(m.totalBaseDayPnl)}`,
+                            title: hasPartialBase ? `仅 ${m.baseDays}/${m.days} 天有记录，不跨口径汇总` : undefined,
+                          }, fmtSigned(m.totalBaseDayPnl)),
+                          h('td', {
+                            className: `htx-num ${pnlCls(m.totalOpDayPnl, true)}`,
+                            title: hasPartialOp ? `仅统计含操作增量字段的 ${m.opDays}/${m.days} 个交易日` : undefined,
+                          },
+                            fmtSigned(m.totalOpDayPnl, false),
+                            hasPartialOp ? h('span', { className: 'htx-meta', style: { marginLeft: 4, fontSize: 10.5 } }, `(${m.opDays}天)`) : null),
+                          h('td', { className: 'htx-num', title: dayRangeTip },
+                            m.bestDay && m.worstDay
+                              ? (m.bestDay.date === m.worstDay.date
+                                  ? h('span', { className: pnlCls(m.bestDay.totalDayPnl) }, fmtSigned(m.bestDay.totalDayPnl))
+                                  : h('span', null,
+                                      h('span', { className: pnlCls(m.bestDay.totalDayPnl) }, fmtSigned(m.bestDay.totalDayPnl)),
+                                      ' / ',
+                                      h('span', { className: pnlCls(m.worstDay.totalDayPnl) }, fmtSigned(m.worstDay.totalDayPnl))))
+                              : '-'),
+                          h('td', { className: 'htx-num', title: `${m.firstDate || ''} ~ ${m.lastDate || ''}${m.endCash != null ? `\n月末现金：${fmt(m.endCash)}` : ''}` }, m.endAssets != null ? fmt(m.endAssets) : '-'));
+                      })),
+                      monthly.length > 1 ? (() => {
+                        let sumDays = 0, sumWin = 0, sumLoss = 0, sumDayPnl = 0, sumPnlDays = 0;
+                        let sumBase = 0, allBaseFull = true, sumOp = 0, sumOpDays = 0;
+                        for (const m of monthly) {
+                          sumDays += m.days || 0;
+                          sumWin += m.winDays || 0;
+                          sumLoss += m.lossDays || 0;
+                          if (m.totalDayPnl != null) { sumDayPnl += m.totalDayPnl; sumPnlDays += 1; }
+                          if (m.totalBaseDayPnl != null && m.baseDays === m.days && m.days > 0) sumBase += m.totalBaseDayPnl;
+                          else allBaseFull = false;
+                          if (m.totalOpDayPnl != null && m.opDays > 0) { sumOp += m.totalOpDayPnl; sumOpDays += m.opDays; }
+                        }
+                        const totDay = sumPnlDays > 0 ? +sumDayPnl.toFixed(2) : null;
+                        const totBase = allBaseFull ? +sumBase.toFixed(2) : null;
+                        const totOp = sumOpDays > 0 ? +sumOp.toFixed(2) : null;
+                        const partialOpAll = sumOpDays > 0 && sumOpDays < sumDays;
+                        return h('tfoot', null, h('tr', { style: { fontWeight: 600, borderTop: '1px solid var(--dsw-alias-border-l2)' } },
+                          h('td', null, '全部合计'),
+                          h('td', { className: 'htx-num' }, String(dv.totalDays ?? sumDays)),
+                          h('td', { className: 'htx-num' }, `${sumWin}盈 / ${sumLoss}亏`),
+                          h('td', { className: `htx-num ${pnlCls(totDay)}` }, fmtSigned(totDay)),
+                          h('td', {
+                            className: `htx-num ${pnlCls(totBase)}`,
+                            title: !allBaseFull ? '部分历史月份无不操作基准字段，不跨口径汇总' : undefined,
+                          }, fmtSigned(totBase)),
+                          h('td', {
+                            className: `htx-num ${pnlCls(totOp, true)}`,
+                            title: partialOpAll ? `仅统计含操作增量字段的 ${sumOpDays}/${sumDays} 个交易日` : undefined,
+                          },
+                            fmtSigned(totOp, false),
+                            partialOpAll ? h('span', { className: 'htx-meta', style: { marginLeft: 4, fontSize: 10.5, fontWeight: 400 } }, `(${sumOpDays}天)`) : null),
+                          h('td', { className: 'htx-num' }, '-'),
+                          h('td', { className: 'htx-num' }, '-')));
+                      })() : null)) : null,
+                  activeMonth ? h('div', { className: 'htx-row', style: { marginBottom: 6 } },
+                    h('p', { className: 'htx-metricLabel', style: { marginBottom: 0 } }, `每日明细（${activeMonth} · ${dailyRows.length} 天）`),
+                    h('button', { className: 'htx-btn htx-btnSm', onClick: () => setDailyMonth(null) }, '显示全部')) : null,
+                  h('table', { className: 'htx-table' },
+                    h('thead', null, h('tr', null, ['日期', '当日盈亏', '不操作盈亏', '操作增量', '总资产', '现金', '持仓数', '来源', '记录时间'].map((t) => h('th', { key: t }, t)))),
+                    h('tbody', null, dailyRows.map((r) => h('tr', { key: r.date, style: r.date === dv.today ? { fontWeight: 600 } : undefined },
+                      h('td', null, r.date),
+                      h('td', { className: 'htx-num ' + ((r.totalDayPnl ?? 0) >= 0 ? 'htx-up' : 'htx-down') }, r.totalDayPnl == null ? '-' : `${r.totalDayPnl >= 0 ? '+' : ''}${fmt(r.totalDayPnl)}`),
+                      h('td', { className: 'htx-num ' + (r.totalBaseDayPnl == null ? '' : r.totalBaseDayPnl >= 0 ? 'htx-up' : 'htx-down') }, r.totalBaseDayPnl == null ? '-' : `${r.totalBaseDayPnl >= 0 ? '+' : ''}${fmt(r.totalBaseDayPnl)}`),
+                      h('td', { className: 'htx-num ' + (r.totalOpDayPnl == null || r.totalOpDayPnl === 0 ? '' : r.totalOpDayPnl > 0 ? 'htx-up' : 'htx-down') }, r.totalOpDayPnl == null ? '-' : `${r.totalOpDayPnl > 0 ? '+' : ''}${fmt(r.totalOpDayPnl)}`),
+                      h('td', { className: 'htx-num' }, fmt(r.totalAssets)),
+                      h('td', { className: 'htx-num' }, fmt(r.cash)),
+                      h('td', { className: 'htx-num' }, String(r.positions ?? '-')),
+                      h('td', null, r.source === 'auto' ? '自动' : '手动'),
+                      h('td', { className: 'htx-meta' }, bjStamp(r.recordedAt, 16, 5) || '-'))))))
+              : h('p', { className: 'htx-meta' }, '暂无每日盈亏记录。点击「记录今日盈亏」手动记录，或等交易日 15:00 后自动记录。'));
+        })() : null);
     }
 
     // ---------- 回测 ----------
@@ -3855,6 +3960,7 @@ POST /api
           ['price', 'number', '否', '成交价（元）；留空按实时现价成交'],
           ['costPrice', 'number', 'setCost 是', '新成本价（正数）；调整后累计盈亏 =（现价 − 新成本）× 股数 重算，现金与流水不变'],
           ['count', 'number', '否', 'trades / daypnl 返回条数（默认 30，trades 上限 200，daypnl 上限 500）'],
+          ['month', 'string', '否', 'daypnl 按月份筛选（YYYY-MM，如 2026-12）；monthly 仍返回全量按月累计'],
           ['date', 'string', '否', 'intraday 采样日期（YYYY-MM-DD，缺省今天）'],
           ['keepPositions', 'boolean', '否', 'reset 时是否保留现有持仓（默认 false 清空）'],
         ],
@@ -3878,8 +3984,9 @@ POST /api
 # 成交流水
 GET /api?op=portfolio.trades&count=20
 
-# 每日盈亏记录（交易日 15:00 后自动记录；最近在前）
+# 每日盈亏记录（交易日 15:00 后自动记录；最近在前，含 monthly 按月累计）
 GET /api?op=portfolio.daypnl&count=30
+GET /api?op=portfolio.daypnl&month=2026-12
 
 # 手动记录当日账户盈亏（当日已有记录则覆盖）
 POST /api
@@ -3938,7 +4045,12 @@ POST /api
   { "date":"2026-11-30", "cash": 92539, "totalValue": 1385843, "totalAssets": 1478382,
     "totalPnl": -231618, "totalDayPnl": -186288, "positions": 3,
     "recordedAt": "2026-11-30T07:01:02.000Z", "source": "auto" }
-], "today": "2026-11-30" } }
+], "monthly": [
+  { "month":"2026-11", "days":1, "pnlDays":1, "totalDayPnl":-186288, "baseDays":0, "totalBaseDayPnl":null,
+    "opDays":0, "totalOpDayPnl":null, "winDays":0, "lossDays":1, "flatDays":0,
+    "bestDay":{"date":"2026-11-30","totalDayPnl":-186288}, "worstDay":{"date":"2026-11-30","totalDayPnl":-186288},
+    "endAssets":1478382, "endCash":92539, "firstDate":"2026-11-30", "lastDate":"2026-11-30" }
+], "totalDays": 1, "today": "2026-11-30" } }
 
 // portfolio.daypnlRecord（手动记录回执）
 { "ok": true, "value": { "date":"2026-11-30", "totalDayPnl": -186288, "totalAssets": 1478382,
