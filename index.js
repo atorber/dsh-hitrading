@@ -333,10 +333,26 @@ function renderIntraday(v) {
     : `模拟仓盘中盈亏采样：${v.date} 暂无采样点。交易日交易时段（9:25–11:30、13:00–15:00）每分钟自动落盘（盘中打开模拟仓页即可看到趋势图）。`;
   if (!items.length) return head;
   const last = v.last || items[items.length - 1];
+  const waterLine = (() => {
+    if (v.water == null) return '';
+    const order = ['hs300', 'kcb50', 'cybz'];
+    const rawIdx = v.indexWaters || (v.indexWater != null ? { hs300: { name: '沪深300', water: v.indexWater } } : {});
+    const idxRows = [
+      ...order.filter((k) => rawIdx[k]).map((k) => rawIdx[k]),
+      ...Object.entries(rawIdx).filter(([k]) => !order.includes(k)).map(([, r]) => r),
+    ];
+    const cmp = idxRows.map((r) => {
+      const diff = v.water - r.water;
+      const rel = diff > 0 ? `强于 +${diff}` : diff < 0 ? `弱于 ${diff}` : '持平';
+      return `${r.name} ${r.water}%（${rel}）`;
+    }).join(' / ');
+    return `水位：${v.water}%${v.waterReliable === false ? '（早段参考性有限）' : ''}${v.drawdown > 0 ? `，回撤 ${Math.round(v.drawdown)}` : ''}${cmp ? `；对照 ${cmp}` : ''}。`;
+  })();
   const lines = items.slice(-12).map((p) => `${p.t} ${sign(p.totalDayPnl)}（总资产 ${p.totalAssets ?? '-'}）`);
   return [
     head,
     `最新：${last.t} ${sign(last.totalDayPnl)}；当日最高 ${v.max ? `${v.max.t} ${sign(v.max.totalDayPnl)}` : '-'}，最低 ${v.min ? `${v.min.t} ${sign(v.min.totalDayPnl)}` : '-'}${v.close ? `；收盘记录 ${sign(v.close.totalDayPnl)}` : ''}。`,
+    waterLine,
     '最近采样点：',
     lines.join('\n'),
     items.length > 12 ? `（仅显示最近 12 个点，共 ${items.length} 个）` : '',

@@ -19,6 +19,10 @@ git push origin main --follow-tags
 
 ## [Unreleased]
 
+- **模拟仓水位新增与科创50、创业板指的同口径对比**：
+  - 指数分时与水位对照（`lib/energy.js`、`lib/ops.js`）：`fetchIndexIntraday` 新增等长交易分钟序列 `minutes`（完整交易日缓存 5 分钟、盘中缓存 1 分钟）；`portfolio.intraday` 将原单一沪深300 `indexWater`（保留兼容）扩展为 `indexWaters`（`hs300` 沪深300、`kcb50` 科创50、`cybz` 创业板指），并行拉取并严格按账户最后采样时刻 `last.minutes` 截断计算同口径日内水位与 `series[{m, w}]` 分时序列（避免早盘/上午预知午后极值或跨午休分钟错位；单指数失败或全天平盘自动降级/中性 50）。
+  - 趋势图与控制台展示（`client.js`）：`PnlChart` 新增右轴 `0%/50%/100%` 指数水位刻度并与账户日内高低锚点对齐绘制三指数虚线曲线（`cybz` 改用青色 `#0891b2` 区分均值线 `#b8860b`），悬停气泡与顶部水位徽章行同步展示沪深300 / 科创50 / 创业板指水位及强弱差值；内置 API 文档、Agent 文本渲染（`index.js` `renderIntraday`）与 `skills/hitrading/SKILL.md` 同步更新。
+
 - **模拟仓买入/卖出/调成本支持使用股票名称，自动查询出股票代码**：
   - 控制台（`client.js`）：模拟仓「代码/名称」输入框支持输入股票名称、简称或拼音，防抖联想下拉选择（展示代码、名称、当前持仓数与市场），选中或失焦唯一命中时自动回填 6 位代码并联动拉取当前实时价；若直接填名称与股数点「买入/卖出」，唯一命中自动查码成交，多候选时展开下拉并提示选择（不猜测误买）。
   - 后端与 Agent 工具（`lib/ops.js`、`index.js`）：`portfolio.buy` / `portfolio.sell` / `portfolio.setCost` 新增统一解析器 `resolveStockSymbol`，优先匹配本地持仓与自选名称再走模糊搜索；精确/唯一命中自动解析（卖出与调成本在多候选时若仅持有其中 1 只优先取该持仓），多候选则报错返回清晰候选列表。

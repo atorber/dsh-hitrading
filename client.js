@@ -1250,11 +1250,23 @@ window.__ModuleLoader__.load({
      * max/min: 调用方从采样点里选出的当日最高/最低点（在图上标注数值与时间）；
      * close: 收盘记录（若已生成，作为虚线终点参考值）。
      */
-    function PnlChart({ points, max, min, height = 200 }) {
+    // 指数水位曲线顺序与配色（与图例一致）：账户水位用主蓝，三条指数用区分度较高的暖/冷色（避开均值线 #b8860b）
+    const INDEX_WATER_ORDER = ['hs300', 'kcb50', 'cybz'];
+    const INDEX_WATER_COLORS = { hs300: '#e76f51', kcb50: '#8e44ad', cybz: '#0891b2' };
+    function PnlChart({ points, max, min, indexWaters, height = 200 }) {
       const [hov, setHov] = useState(null); // 悬停命中的采样点（最近邻）
       if (!points || points.length < 2) return null;
       const W = 780, H = height;
       const padL = 60, padR = 14, padT = 16, padB = 24;
+      // 按固定顺序筛出含有效分时序列的指数；右侧为指数水位预留 34px 的 0~100% 刻度轴，无指数数据时不留白
+      const idxEntries = indexWaters
+        ? [
+            ...INDEX_WATER_ORDER.filter((k) => Array.isArray(indexWaters[k]?.series) && indexWaters[k].series.length >= 2).map((k) => [k, indexWaters[k]]),
+            ...Object.entries(indexWaters).filter(([k, r]) => !INDEX_WATER_ORDER.includes(k) && Array.isArray(r?.series) && r.series.length >= 2),
+          ]
+        : [];
+      const hasIdx = idxEntries.length > 0;
+      const plotR = hasIdx ? W - padR - 34 : W - padR;
       // 交易时段轴范围：9:25(565) — 15:00(压缩后 810)。横轴把午休压缩掉：
       // 压缩映射 cm(m)：上午原样；午后(≥780)整体左移 90 分钟（11:30 与 13:00 在同一格），折线连续无空白。
       const T0 = 565, T1 = 810;
@@ -1265,16 +1277,30 @@ window.__ModuleLoader__.load({
       if (max?.totalDayPnl != null) hi = Math.max(hi, max.totalDayPnl);
       if (min?.totalDayPnl != null) lo = Math.min(lo, min.totalDayPnl);
       if (lo === hi) { lo -= 1; hi += 1; }
+      const lo0 = lo, hi0 = hi;
       const span = hi - lo;
       lo -= span * 0.12; hi += span * 0.12;
-      const x = (m) => padL + ((cm(m) - T0) / (T1 - T0)) * (W - padL - padR);
+      const x = (m) => padL + ((cm(m) - T0) / (T1 - T0)) * (plotR - padL);
       const y = (v) => padT + (1 - (v - lo) / (hi - lo)) * (H - padT - padB);
+      // 指数水位 0~100% 映射到账户日内最低~最高（y(lo0)~y(hi0)），避开上下 12% 留白造成的视觉偏移
+      //（命名 yWater：避免遮蔽外层「亿」格式化函数 yi）
+      const yLo = y(lo0), yHi = y(hi0);
+      const yWater = (w) => yLo - (w / 100) * (yLo - yHi);
       const zero = Math.min(Math.max(y(0), padT), H - padB);
       // 纵轴 4 条网格：lo..hi 等分
       const ticks = [0, 1, 2, 3].map((i) => lo + ((hi - lo) * i) / 3);
       const grid = ticks.map((t, i) => h('g', { key: `g${i}` },
-        h('line', { x1: padL, y1: y(t), x2: W - padR, y2: y(t), stroke: 'var(--dsw-alias-border-l3)', strokeWidth: Math.abs(t) < 1e-9 ? 1 : 0.5, strokeDasharray: Math.abs(t) < 1e-9 ? '0' : '3 3' }),
+        h('line', { x1: padL, y1: y(t), x2: plotR, y2: y(t), stroke: 'var(--dsw-alias-border-l3)', strokeWidth: Math.abs(t) < 1e-9 ? 1 : 0.5, strokeDasharray: Math.abs(t) < 1e-9 ? '0' : '3 3' }),
         h('text', { x: padL - 8, y: y(t) + 3.5, textAnchor: 'end', fontSize: 9.5, fill: 'var(--dsw-alias-label-tertiary)', style: { fontVariantNumeric: 'tabular-nums' } }, `${t >= 0 ? '+' : ''}${yi(t, 0)}`)));
+      // 右轴：指数水位 0%/50%/100% 刻度（仅在有指数序列时绘制）
+      const idxAxis = !hasIdx ? null : [0, 50, 100].map((w) => h('text', { key: `iw${w}`, x: plotR + 4, y: yWater(w) + 3.5, fontSize: 9, fill: 'var(--dsw-alias-label-tertiary)', style: { fontVariantNumeric: 'tabular-nums' } }, `${w}%`));
+      // 指数水位曲线：直接使用后端按「截至最后采样时刻」截断并计算的 series[{m, w}]，以压缩横轴与 yWater 对齐绘制
+      const idxPaths = !hasIdx ? [] : idxEntries.map(([key, r]) => {
+        const d = r.series.map((pt, i) => `${i ? 'L' : 'M'}${x(pt.m).toFixed(1)},${yWater(pt.w).toFixed(1)}`).join(' ');
+        return { key, color: INDEX_WATER_COLORS[key] || '#888', d };
+      });
+      // 右轴标题：水位
+      const idxAxisTitle = !hasIdx ? null : h('text', { x: plotR + 4, y: padT - 4, fontSize: 9, fill: 'var(--dsw-alias-label-tertiary)' }, '水位');
       // 午休已压缩，折线/面积全程连续
       const path = points.map((p, i) => `${i ? 'L' : 'M'}${x(p.minutes).toFixed(1)},${y(p.totalDayPnl).toFixed(1)}`).join(' ');
       const area = `${path} L${x(points[points.length - 1].minutes).toFixed(1)},${zero} L${x(points[0].minutes).toFixed(1)},${zero} Z`;
@@ -1299,14 +1325,14 @@ window.__ModuleLoader__.load({
         return h('g', { key: label },
           h('circle', { cx: x(p.minutes), cy: y(p.totalDayPnl), r: 3.5, fill: color, stroke: 'var(--dsw-alias-bg-card, #fff)', strokeWidth: 1 },
             h('title', null, `${label} ${p.t}：${p.totalDayPnl >= 0 ? '+' : ''}${fmt(p.totalDayPnl)}`)),
-          h('text', { x: Math.min(Math.max(x(p.minutes), padL + 24), W - padR - 24), y: y(p.totalDayPnl) + (cls === 'max' ? -7 : 13), textAnchor: 'middle', fontSize: 9.5, fontWeight: 600, fill: color, style: { fontVariantNumeric: 'tabular-nums' } }, txt));
+          h('text', { x: Math.min(Math.max(x(p.minutes), padL + 24), plotR - 24), y: y(p.totalDayPnl) + (cls === 'max' ? -7 : 13), textAnchor: 'middle', fontSize: 9.5, fontWeight: 600, fill: color, style: { fontVariantNumeric: 'tabular-nums' } }, txt));
       };
       // 悬停：把鼠标横坐标换算成分钟，命中最近采样点（限当日有数据的分钟范围）
       const onMove = (e) => {
         const r = e.currentTarget.getBoundingClientRect();
         if (!r.width) return;
-        // 鼠标横坐标 → SVG 坐标：hover 矩形覆盖 [padL, W-padR]，屏幕像素宽 r.width 对应 SVG 宽 W-padL-padR
-        const vx = padL + ((e.clientX - r.left) / r.width) * (W - padL - padR);
+        // 鼠标横坐标 → SVG 坐标：hover 矩形覆盖 [padL, plotR]，屏幕像素宽 r.width 对应 SVG 宽 plotR-padL
+        const vx = padL + ((e.clientX - r.left) / r.width) * (plotR - padL);
         let best = null, bd = Infinity;
         for (const p of points) {
           if (p.totalDayPnl == null) continue;
@@ -1326,16 +1352,30 @@ window.__ModuleLoader__.load({
         const pnl = `${hov.totalDayPnl >= 0 ? '+' : ''}${fmt(hov.totalDayPnl)}`;
         const color = hov.totalDayPnl >= 0 ? '#e63946' : '#2a9d8f';
         const wl = waterAt(hov.totalDayPnl);
-        const lines = [{ tx: hov.t }, { tx: `当日盈亏 ${pnl}`, color, bold: true }, { tx: `水位 ${wl}%`, color: waterCls(wl) }];
+        const lines = [{ tx: hov.t }, { tx: `当日盈亏 ${pnl}`, color, bold: true }];
         if (hov.totalOpDayPnl != null) {
           const opS = `${hov.totalOpDayPnl > 0 ? '+' : ''}${fmt(hov.totalOpDayPnl)}`;
           const opC = hov.totalOpDayPnl > 0 ? '#e63946' : hov.totalOpDayPnl < 0 ? '#2a9d8f' : undefined;
-          lines.splice(2, 0, { tx: `操作增量 ${opS}`, color: opC });
+          lines.push({ tx: `操作增量 ${opS}`, color: opC });
         }
-        if (hov.totalAssets != null) lines.splice(lines.length - 1, 0, { tx: `总资产 ${fmt(hov.totalAssets)}` });
-        const bw = 114, bh = 14 + lines.length * 13;
-        const bx = hx + 12 + bw > W - padR ? hx - 12 - bw : hx + 12;
-        const by = Math.min(Math.max(hy - bh / 2, padT), H - padB - bh);
+        if (hov.totalAssets != null) lines.push({ tx: `总资产 ${fmt(hov.totalAssets)}` });
+        lines.push({ tx: `账户水位 ${wl}%`, color: waterCls(wl) });
+        // 指数水位对照：从各指数同口径 series 中取截至 hov.minutes 的最后一点及相对账户水位差值
+        if (hasIdx) {
+          for (const [key, r] of idxEntries) {
+            let picked = null;
+            for (const pt of r.series) {
+              if (pt.m <= hov.minutes) picked = pt;
+            }
+            if (!picked) continue;
+            const diff = wl - picked.w;
+            const diffTxt = diff > 0 ? `+${diff}` : String(diff);
+            lines.push({ tx: `${r.name} ${picked.w}% (${diffTxt})`, color: INDEX_WATER_COLORS[key] || '#888' });
+          }
+        }
+        const bw = hasIdx ? 136 : 114, bh = 14 + lines.length * 13;
+        const bx = hx + 12 + bw > plotR ? hx - 12 - bw : hx + 12;
+        const by = Math.min(Math.max(hy - bh / 2, 2), H - padB - bh);
         return h('g', { className: 'htx-pnlTip' },
           h('line', { x1: hx, y1: padT, x2: hx, y2: H - padB, stroke: 'var(--dsw-alias-border-l2, #bbb)', strokeWidth: 1, strokeDasharray: '3 3' }),
           h('circle', { cx: hx, cy: hy, r: 4.5, fill: '#2f6fed', stroke: 'var(--dsw-alias-bg-card, #fff)', strokeWidth: 1.5 }),
@@ -1348,13 +1388,16 @@ window.__ModuleLoader__.load({
         h('path', { d: area, fill: 'var(--dsw-alias-state-success-primary, #2a9d8f)', opacity: 0.08 }),
         h('path', { d: path, fill: 'none', stroke: '#2f6fed', strokeWidth: 1.8, strokeLinejoin: 'round' }),
         avgPath && h('path', { d: avgPath, fill: 'none', stroke: '#b8860b', strokeWidth: 1.2, strokeDasharray: '5 4', strokeLinejoin: 'round' }),
+        idxAxis,
+        idxAxisTitle,
+        idxPaths.map((p) => h('path', { key: p.key, d: p.d, fill: 'none', stroke: p.color, strokeWidth: 1, strokeDasharray: '2 2', strokeLinejoin: 'round', opacity: 0.65 })),
         // 最新点空心圆
         (() => { const p = points[points.length - 1]; return h('circle', { cx: x(p.minutes), cy: y(p.totalDayPnl), r: 3, fill: '#2f6fed' }, h('title', null, `${p.t}：${p.totalDayPnl >= 0 ? '+' : ''}${fmt(p.totalDayPnl)}`)); })(),
         h('g', null, marker(max, 'max', '#e63946', '最高'), marker(min, 'min', '#2a9d8f', '最低')),
-        avgNow != null && h('text', { x: W - padR - 4, y: y(avgNow) - 4, textAnchor: 'end', fontSize: 9.5, fontWeight: 600, fill: '#b8860b', style: { fontVariantNumeric: 'tabular-nums' } }, `均值 ${avgNow >= 0 ? '+' : ''}${yi(avgNow, 0)}`),
-        h('g', null, xt.map(([m, lb]) => h('text', { key: lb, x: Math.min(x(m), W - padR - 12), y: H - 7, textAnchor: 'middle', fontSize: 9.5, fill: 'var(--dsw-alias-label-tertiary)' }, lb))),
+        avgNow != null && h('text', { x: plotR - 4, y: y(avgNow) - 4, textAnchor: 'end', fontSize: 9.5, fontWeight: 600, fill: '#b8860b', style: { fontVariantNumeric: 'tabular-nums' } }, `均值 ${avgNow >= 0 ? '+' : ''}${yi(avgNow, 0)}`),
+        h('g', null, xt.map(([m, lb]) => h('text', { key: lb, x: Math.min(x(m), plotR - 12), y: H - 7, textAnchor: 'middle', fontSize: 9.5, fill: 'var(--dsw-alias-label-tertiary)' }, lb))),
         tip,
-        h('rect', { x: padL, y: padT, width: W - padL - padR, height: H - padT - padB, fill: 'transparent', style: { cursor: 'crosshair' }, onMouseMove: onMove, onMouseLeave: () => setHov(null) }));
+        h('rect', { x: padL, y: padT, width: plotR - padL, height: H - padT - padB, fill: 'transparent', style: { cursor: 'crosshair' }, onMouseMove: onMove, onMouseLeave: () => setHov(null) }));
     }
     const pctStr = (v) => (v == null ? '-' : `${v > 0 ? '+' : ''}${v}%`);
 
@@ -2677,19 +2720,35 @@ window.__ModuleLoader__.load({
               iv.water != null && (() => {
                 const dim = iv.waterReliable === false; // 早段/样本少/无波动 → 徽章置灰降权
                 const wc = dim ? 'var(--dsw-alias-label-tertiary)' : iv.water >= 60 ? '#e63946' : iv.water <= 30 ? '#2a9d8f' : '#2f6fed';
-                const rel = iv.indexWater != null && iv.water != null ? iv.water - iv.indexWater : null; // 相对沪深300 的强弱（正=跑赢）
-                return h('span', { className: 'htx-meta', title: '水位 =（当前盈亏 − 日内最低）÷（日内最高 − 日内最低），0~100% 表示当前盈亏在一天中的相对位置。沪深300 为同口径指数水位，差值为正表示账户强于大盘。', style: { display: 'inline-flex', alignItems: 'center', gap: 6, opacity: dim ? 0.45 : 1 } },
+                // 指数对照：按固定顺序展示 沪深300 / 科创50 / 创业板指 同口径水位（截至最后采样时刻）；旧版仅有 indexWater（沪深300）
+                const rawIdx = iv.indexWaters || (iv.indexWater != null ? { hs300: { name: '沪深300', water: iv.indexWater } } : {});
+                const idxRows = [
+                  ...INDEX_WATER_ORDER.filter((k) => rawIdx[k]).map((k) => [k, rawIdx[k]]),
+                  ...Object.entries(rawIdx).filter(([k]) => !INDEX_WATER_ORDER.includes(k)),
+                ];
+                const relOf = (w) => (iv.water != null && w != null ? iv.water - w : null); // 账户水位 − 指数水位（正=跑赢）
+                const relTag = (rel) => {
+                  if (rel == null) return null;
+                  if (rel === 0) return h('span', { style: { fontVariantNumeric: 'tabular-nums', color: 'var(--dsw-alias-label-tertiary)' } }, ' 持平');
+                  return h('span', { style: { fontVariantNumeric: 'tabular-nums', fontWeight: 600, color: rel > 0 ? '#e63946' : '#2a9d8f' } }, ` ${rel > 0 ? '强于 +' : '弱于 '}${rel}`);
+                };
+                return h('span', { className: 'htx-meta', title: '水位 =（当前值 − 日内最低）÷（日内最高 − 日内最低），0~100% 表示当前值在一天中的相对位置。沪深300 / 科创50 / 创业板指 为同口径指数水位（截至同一时刻），差值 = 账户水位 − 指数水位，正表示账户强于该指数。', style: { display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, opacity: dim ? 0.45 : 1 } },
                   '水位',
                   h('span', { style: { position: 'relative', width: 72, height: 8, borderRadius: 4, background: 'var(--dsw-alias-bg-inset, rgba(127,127,127,.15))', overflow: 'hidden', display: 'inline-block' } },
                     h('span', { style: { position: 'absolute', left: 0, top: 0, bottom: 0, width: `${Math.min(100, Math.max(0, iv.water))}%`, background: wc, opacity: dim ? 0.5 : 0.8, borderRadius: 4, transition: 'width .3s' } })),
                   h('span', { style: { fontVariantNumeric: 'tabular-nums', color: dim ? undefined : wc, fontWeight: 600 } }, `${iv.water}%`),
                   iv.waterReliable === false && h('span', { style: { color: 'var(--dsw-alias-label-tertiary)' } }, '（早段参考性有限）'),
                   iv.drawdown > 0 && h('span', { style: { fontVariantNumeric: 'tabular-nums' }, title: '距日内最高点的回撤金额' }, ` · 回撤 ${fmt(Math.round(iv.drawdown))}`),
-                  iv.indexWater != null && h('span', { style: { fontVariantNumeric: 'tabular-nums' }, title: '沪深300 同口径水位（截至同一时刻）' }, ` · 沪深300 ${iv.indexWater}%`),
-                  rel != null && h('span', { style: { fontVariantNumeric: 'tabular-nums', fontWeight: 600, color: rel >= 0 ? '#e63946' : '#2a9d8f' }, title: '账户水位 − 指数水位：正 = 账户强于大盘，负 = 弱于大盘（分离市场因素）' }, ` · ${rel >= 0 ? '强于大盘 +' : '弱于大盘 '}${rel}`));
+                  idxRows.map(([key, r]) => {
+                    const rel = relOf(r.water);
+                    return h('span', { key, style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontVariantNumeric: 'tabular-nums', paddingLeft: 4 }, title: `${r.name} 同口径水位（截至同一时刻）：差值 = 账户水位 − ${r.name} 水位，正 = 账户强于${r.name}，负 = 弱于（分离市场因素）` },
+                      h('span', { style: { width: 8, height: 8, borderRadius: 4, background: INDEX_WATER_COLORS[key] || '#888', opacity: dim ? 0.5 : 1 } }),
+                      `${r.name} ${r.water}%`,
+                      relTag(rel));
+                  }));
               })(),
-              h('span', { className: 'htx-meta' }, `${pts.length} 个采样点 · 9:25 起每分钟自动落盘 · 橙色虚线=当日均值 · 悬停查看分钟数值${intraday.refreshing ? ' · 刷新中…' : ''}`)),
-            h(PnlChart, { points: pts, max: iv.max, min: iv.min }),
+              h('span', { className: 'htx-meta' }, `${pts.length} 个采样点 · 9:25 起每分钟自动落盘 · 橙色虚线=当日均值${Object.values(iv.indexWaters || {}).some((r) => Array.isArray(r?.series) && r.series.length >= 2) ? ' · 彩色点线=指数水位' : ''} · 悬停查看分钟数值${intraday.refreshing ? ' · 刷新中…' : ''}`)),
+            h(PnlChart, { points: pts, max: iv.max, min: iv.min, indexWaters: iv.indexWaters }),
             h('p', { className: 'htx-meta', style: { marginTop: 4 } },
               `最高 ${iv.max ? `${iv.max.t} ${iv.max.totalDayPnl >= 0 ? '+' : ''}${fmt(iv.max.totalDayPnl)}` : '-'} · 最低 ${iv.min ? `${iv.min.t} ${iv.min.totalDayPnl >= 0 ? '+' : ''}${fmt(iv.min.totalDayPnl)}` : '-'}${iv.range != null ? ` · 日内振幅 ${fmt(iv.range)}` : ''}${iv.close ? ` · 收盘记录 ${iv.close.totalDayPnl >= 0 ? '+' : ''}${fmt(iv.close.totalDayPnl)}` : ''}${intraday.error ? ` · 采样查询失败：${intraday.error}` : ''}`));
         })(),
@@ -3892,7 +3951,14 @@ POST /api
   "max": { "t":"10:15", "totalDayPnl": 8200, "minutes": 675 },
   "min": { "t":"09:41", "totalDayPnl": -5600, "minutes": 581 },
   "close": { "date":"2026-11-30", "totalDayPnl": -186288 },
-  "last": { "t":"11:28", "totalDayPnl": -3100 }, "sampledAt": "..." } }
+  "last": { "t":"11:28", "totalDayPnl": -3100 }, "sampledAt": "...",
+  "water": 18, "waterReliable": true, "drawdown": 11300,
+  "indexWater": 42,
+  "indexWaters": {
+    "hs300": { "key":"hs300", "name":"沪深300", "secid":"1.000300", "water":42, "value":4012.3, "low":3990.1, "high":4042.5, "series":[{"m":570,"w":20}, "..."] },
+    "kcb50": { "key":"kcb50", "name":"科创50", "secid":"1.000688", "water":55, "value":1348.2, "low":1320.0, "high":1371.1, "series":[{"m":570,"w":35}, "..."] },
+    "cybz":  { "key":"cybz",  "name":"创业板指", "secid":"0.399006", "water":48, "value":2315.4, "low":2285.0, "high":2348.0, "series":[{"m":570,"w":30}, "..."] }
+  } } }
 
 // 成本价按摊薄成本：每笔成交后重算 =（累计买入金额 − 累计卖出金额）/ 当前股数（卖出盈利摊低、亏损摊高）。
 // dayPnl 按成交订单分段：昨日持仓×(现价−昨收) + 今日买入×(现价−买入价) + 今日卖出×(卖价−昨收)；
@@ -3914,7 +3980,9 @@ POST /api
 // 每日盈亏：交易日 15:00 后自动记录当日账户快照（date 唯一，同日手动记录覆盖；
 // source auto=收盘自动，manual=手动；记录的是时点快照，供日后复盘每日盈亏曲线）。
 // 盘中盈亏（portfolio.intraday）：交易日 9:25–15:00 每分钟自动采样一个点（key=日期:hh:mm），
-// 前端趋势图标注当日最高/最低采样点；横轴压缩午休（11:30 与 13:00 同格），交易时段每分钟采样。`,
+// 含账户当日盈亏水位 water（0~100%）、waterReliable、drawdown（峰值回撤）及同口径指数对照 indexWaters
+// （hs300 沪深300 / kcb50 科创50 / cybz 创业板指，均按截至最后采样时刻的日内高低区间计算并附带 series 分时水位）；
+// 前端趋势图标注当日最高/最低采样点并叠加指数水位对比；横轴压缩午休（11:30 与 13:00 同格），交易时段每分钟采样。`,
       },
       {
         op: 'alerts.list / create / delete', title: '预警 查 / 建 / 删',
