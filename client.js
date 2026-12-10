@@ -2470,7 +2470,7 @@ window.__ModuleLoader__.load({
       ];
       const items = data.value?.items || [];
       const netPnl = data.value?.netPnl;            // 累计盈亏 = 总资产 − 初始资金
-      const realizedPnl = data.value?.realizedPnl;  // 已兑现 = 总资产 + 持仓浮盈 − 初始资金（已实现部分，正数=盈利），派生值
+      const realizedPnl = data.value?.realizedPnl;  // 已兑现 = 总资产 − 持仓浮盈 − 初始资金（已实现部分，正数=盈利），派生值
       const openPnl = data.value?.openPnl;          // 持仓浮盈：锚成本口径（实时价 − 成本价）×股数
       const quotesReliable = data.value?.quotesReliable !== false;
       const tdp = data.value?.totalDayPnl;
@@ -2689,7 +2689,7 @@ window.__ModuleLoader__.load({
             tbdp != null && h('p', { className: 'htx-metricLabel', style: { marginTop: 2, fontWeight: 400 }, title: '若今日不做任何买卖，仅持有昨日持仓时的当日盈亏 = Σ(现价 − 昨收) × 昨日持股' }, `不操作 ${tbdp >= 0 ? '+' : ''}${fmt(tbdp)}`)),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '累计盈亏 = 总资产 − 初始资金（唯一恒等口径）\n总资产 = 可用现金 + 持仓市值；现金可直接修正，持仓市值按行情计算' }, '累计盈亏'), h('p', { className: 'htx-metricValue ' + (netPnl != null && netPnl >= 0 ? 'htx-up' : netPnl != null ? 'htx-down' : '') }, netPnl == null ? '—' : `${netPnl >= 0 ? '+' : ''}${fmt(netPnl)}`), null),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '持仓浮盈 = Σ(实时价 − 持仓成本价) × 股数，实时行情驱动\n仅统计当前在持股票；成本价为摊薄成本，可用 setCost 手动调整' }, '持仓浮盈'), h('p', { className: 'htx-metricValue ' + (openPnl != null && openPnl >= 0 ? 'htx-up' : openPnl != null ? 'htx-down' : '') }, openPnl == null ? '—' : `${openPnl >= 0 ? '+' : ''}${fmt(openPnl)}`)),
-          h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '已兑现 = 总资产 + 持仓浮盈 − 初始资金（已实现部分，派生值，随资产自动变化，不能直接修正）\n正数 = 盈利，负数 = 亏损\n如需修正，请直接修正「可用现金」（setCash）或「初始资金」（setInitial）\n清仓记录见下方「已了结持仓」' }, '已兑现'), h('p', { className: 'htx-metricValue ' + (realizedPnl != null && realizedPnl >= 0 ? 'htx-up' : realizedPnl != null ? 'htx-down' : '') }, realizedPnl == null ? '-' : `${realizedPnl >= 0 ? '+' : ''}${fmt(realizedPnl)}`), null),
+          h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel', title: '已兑现 = 总资产 − 持仓浮盈 − 初始资金（已实现部分，派生值，随资产自动变化，不能直接修正）\n持仓浮盈为负数时取其相反数计入（即 总资产 + 持仓浮盈的相反数 − 初始资金）\n正数 = 盈利，负数 = 亏损\n如需修正，请直接修正「可用现金」（setCash）或「初始资金」（setInitial）\n清仓记录见下方「已了结持仓」' }, '已兑现'), h('p', { className: 'htx-metricValue ' + (realizedPnl != null && realizedPnl >= 0 ? 'htx-up' : realizedPnl != null ? 'htx-down' : '') }, realizedPnl == null ? '-' : `${realizedPnl >= 0 ? '+' : ''}${fmt(realizedPnl)}`), null),
           h('div', { className: 'htx-metric' }, h('p', { className: 'htx-metricLabel' }, '持仓数'), h('p', { className: 'htx-metricValue' }, String(items.filter((r) => (r.shares || 0) > 0).length)))) : null,
         // 数据优先：已有数据就一直显示表格，静默刷新只换数据
         data.value == null

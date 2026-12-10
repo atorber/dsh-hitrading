@@ -19,6 +19,17 @@ git push origin main --follow-tags
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-10
+
+- **修复「已了结持仓」周期盈亏被重复计入的问题（688820 盛合晶微显示 −1,748.33，实际清仓兑现 +1,454）**：
+  - 根因（`lib/ops.js` 流水重放）：摊薄成本口径下，卖出后成本价会被推高（`(buySum − sellSum) / shares`，已把本笔卖出盈亏吸收进剩余持仓成本）；而旧逻辑同时又逐笔累加 `realized += (卖出金额 − 卖出时摊薄成本 × 股数)`，使同一笔亏损被「成本抬升」和「逐笔结算」各算一次——在**同一周期内多次卖出**时必然重复计入（688820 三次卖出重复计入 3,202.33）。
+  - 修复：卖出只推进成本路径（`sellSum` / `shares`），**不再累加 `realized`**；改为持仓周期 `shares` 归零（真正清仓）时一次性结算 `周期已实现 = Σ卖出回款 − Σ买入金额`。仅买卖各一次的周期数值不变（其余 6 个历史周期分毫未动），多次卖出的周期回归正确值。
+  - 影响范围：`portfolio.list` 的「已了结持仓」表、墓碑行「累计盈亏」及 `closedRealized` / `closedBuy`；`realizedReplay`（流水重放参考值）随之修正。**不写任何账本数据**，纯读取逻辑，`已兑现`（`realizedPnl`）与现金、总资产、累计盈亏口径均不受影响。
+
+- **修正「已兑现」公式的展示文字（补齐漏掉的负号，计算不变）**：
+  - 此前控制台悬浮提示与 Agent 文本写作 `已兑现 = 总资产 + 持仓浮盈 − 初始资金`，把浮盈字段的负值原样代入会得出错误结果（如 829,996.32 + (−955,215.10) − 1,710,000 = −1,835,218.78），与界面实际显示的 +75,211.42 自相矛盾。
+  - 实际代码一直是 `totalAssets − openPnl − initialCash`（= `netPnl − openPnl`），即 `总资产 + 持仓浮盈的相反数 − 初始资金`，**数值本来就正确，仅文案有误**。现将 `client.js` 指标卡 `title`、`index.js` 的 `portfolio.list` 输出与 `setCash` / `setInitial` 提示、`setInitial` 工具参数说明及 `lib/ops.js` 注释统一为 `总资产 − 持仓浮盈 − 初始资金`，并补充「持仓浮盈为负数时取其相反数计入」的说明。
+
 ## [1.6.0] - 2026-12-10
 
 - **每日盈亏记录新增按月累计统计与展示**：
@@ -45,7 +56,7 @@ git push origin main --follow-tags
 - **模拟仓新增「操作盈亏增量」统计口径（以昨日持仓为基准）**：衡量今日买卖操作相对「今日不操作」带来的当日盈亏差异。逐持仓新增 `baseDayPnl`（昨日持仓不操作时的当日盈亏 = `(现价 − 昨收) × 昨日持股`）与 `opDayPnl`（今日操作盈亏增量 = `dayPnl − baseDayPnl` = `今日买入×(现价−买入均价) + 今日卖出×(卖出均价−现价)`，含今日清仓墓碑行）；账户汇总新增 `totalBaseDayPnl` 与 `totalOpDayPnl`（严格满足 `totalDayPnl = totalBaseDayPnl + totalOpDayPnl`），并同步写入 `daily` 每日盈亏快照与 `intraday` 盘中采样。控制台新增「操作盈亏增量」指标卡（附副标「不操作」对照）、持仓表「操作增量」列、每日盈亏记录「不操作盈亏/操作增量」列与盘中趋势图悬停提示；Agent 文本输出、`skills/hitrading/SKILL.md` 与内置 API 文档同步。
 
 - **当日盈亏改为纯逐持仓口径，与现金修正彻底解耦**：此前 `totalDayPnl` 用账户口径（当前总资产 − 上一交易日收盘总资产），因而 `setCash` 修正现金、`setInitial` 修正初始资金都会污染当日盈亏（2026-12-03 13:06/13:10 两次现金修正使趋势图出现 +26 万的虚假尖峰，已按修正台账回溯重算）。现改为**各持仓行 `dayPnl` 求和**：昨日持仓×(现价−昨收) + 今日买入×(现价−买入均价) + 今日卖出昨仓×(卖出均价−昨收) + 今日卖出今买×(卖出均价−买入均价)——**只由持仓股数、当日买卖成交与昨收/实时价决定**，与现金、总资产、收盘快照完全无关。今日清仓的墓碑行同样计入（`shares=0` 时退化为 (卖出均价−昨收)×昨仓卖出股数），因此清仓/日内往返仍不丢已实现盈亏；`dayPnlSettled` 退化为兼容字段（恒 `null`）。`setCash` 的 `cashAdjustByDay` 台账保留，但仅作审计留痕、不再参与盈亏计算。
-- 模拟仓账户六项数据口径定稿（按用户定义，取代下方各版盈亏口径方案）：① `cash`（可用现金）与 `initialCash`（初始资金，默认 1710000）是录入值，可直接修正——新增 `portfolio.setCash`（`cash` 目标值或 `adjustment` 增量）与 `portfolio.setInitial`（`initial`）；② `totalValue`（持仓市值）、`totalAssets`（总资产 = 现金 + 持仓市值）、`openPnl`（持仓浮盈 = Σ仅在持行(现价−成本价)×股数)）均由持仓与实时行情计算，不可直接修正；③ **`realizedPnl`（已兑现）= `totalAssets + openPnl − initialCash`（= `netPnl − openPnl`，已实现部分）** 为派生值（正数=盈利，负数=亏损），**不可直接修正**，恒等 `realizedPnl + openPnl = netPnl = totalAssets − initialCash`；④ **移除 `portfolio.setRealized`** 与落盘 `realizedPnl` 语义（已兑现不再逐笔累加、不再存于现金账户行），需调整时修正现金或初始资金即可自动重算；⑤ 兼容字段 `pnlFromAssets`（= `netPnl`）、`assetsGap`（= 0/null）、`realizedReplay`（流水重放参考值）、`lossTotal`（= `realizedPnl`）保留但不参与计算。控制台指标卡、Agent 文本与 `skills/hitrading/SKILL.md` 字段说明同步。
+- 模拟仓账户六项数据口径定稿（按用户定义，取代下方各版盈亏口径方案）：① `cash`（可用现金）与 `initialCash`（初始资金，默认 1710000）是录入值，可直接修正——新增 `portfolio.setCash`（`cash` 目标值或 `adjustment` 增量）与 `portfolio.setInitial`（`initial`）；② `totalValue`（持仓市值）、`totalAssets`（总资产 = 现金 + 持仓市值）、`openPnl`（持仓浮盈 = Σ仅在持行(现价−成本价)×股数)）均由持仓与实时行情计算，不可直接修正；③ **`realizedPnl`（已兑现）= `totalAssets − openPnl − initialCash`（= `netPnl − openPnl`，已实现部分；`openPnl` 为负数时取其相反数计入，即 `总资产 + 持仓浮盈的相反数 − 初始资金`）** 为派生值（正数=盈利，负数=亏损），**不可直接修正**，恒等 `realizedPnl + openPnl = netPnl = totalAssets − initialCash`；④ **移除 `portfolio.setRealized`** 与落盘 `realizedPnl` 语义（已兑现不再逐笔累加、不再存于现金账户行），需调整时修正现金或初始资金即可自动重算；⑤ 兼容字段 `pnlFromAssets`（= `netPnl`）、`assetsGap`（= 0/null）、`realizedReplay`（流水重放参考值）、`lossTotal`（= `realizedPnl`）保留但不参与计算。控制台指标卡、Agent 文本与 `skills/hitrading/SKILL.md` 字段说明同步。
 - 修复成交流水、预警「最近触发」、自选「加入时间」、S3 同步「上次上传/恢复」等处时间显示为 UTC 的问题：底层流水/记录时间仍按 UTC ISO 存储（数据口径不变，当日盈亏归属逻辑不受影响），展示层（Agent 文本渲染器与控制台）统一经新增的 `bjStamp` 助手转为北京时间显示，控制台成交流水列同步修正。
 - 模拟仓持仓盈亏展示增强：`portfolio.list` 新增 `clearedHistory`（成交流水重放出的全部已了结持仓周期，含开仓/清仓时间、持有天数、累计买入/卖出、已实现盈亏，最近 50 条、最近在前）；Agent 文本与控制台新增「已了结持仓」表格，清仓盈亏去向一目了然。控制台指标卡把「累计盈亏」的子行拆为独立「持仓浮盈」与「已兑现」（流水重放、跨清仓周期累计）两张卡，持仓表新增「持仓成本」「占比」两列。
 - 「持仓浮盈」指标卡口径修正：改为与持仓表逐行一致的摊薄口径 Σ(现价−成本价)×股数（`portfolio.list` 新增 `openPnl` 字段，仅在持行、不含墓碑行，清仓日不跳变），替换原先「净盈亏 − 已兑现」的倒挤口径（后者与持仓表相差摊入已实现与手动成本对齐的差额，易误读；`floatAdj` 字段保留、移入 tooltip 作参考）。同步修正 Agent 文本头部盈亏说明与两张卡的 tooltip 口径描述。
@@ -140,7 +151,8 @@ git push origin main --follow-tags
 
 首个公开版本：11 个 Agent 工具 + 11-Tab 控制台 + 独立本地 HTTP 服务（默认 8099），SQLite 持久化自选/持仓/预警，纯分析不下单。
 
-[Unreleased]: https://github.com/atorber/dsh-hitrading/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/atorber/dsh-hitrading/compare/v1.6.1...HEAD
+[1.6.1]: https://github.com/atorber/dsh-hitrading/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/atorber/dsh-hitrading/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/atorber/dsh-hitrading/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/atorber/dsh-hitrading/compare/v1.3.1...v1.4.0

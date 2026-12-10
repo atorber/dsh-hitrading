@@ -264,7 +264,7 @@ function renderAccountAdjusted(v) {
     return [
       '## 可用现金已修正',
       `现金：${v.prevCash} → ${v.cash} 元。`,
-      `总资产 ${v.totalAssets}、已兑现 ${v.realizedPnl}（= 总资产 + 持仓浮盈 − 初始资金）、持仓浮盈 ${v.openPnl}、累计盈亏 ${v.netPnl} 均已随新现金重算。`,
+      `总资产 ${v.totalAssets}、已兑现 ${v.realizedPnl}（= 总资产 − 持仓浮盈 − 初始资金）、持仓浮盈 ${v.openPnl}、累计盈亏 ${v.netPnl} 均已随新现金重算。`,
       '本次修改只改「现金」这一项，未改动成交流水、持仓成本价与初始资金。',
       '\n模拟仓为本地记账，不接券商、不构成投资建议。',
     ].filter(Boolean).join('\n');
@@ -273,7 +273,7 @@ function renderAccountAdjusted(v) {
     return [
       '## 初始资金已修正',
       `初始资金：${v.prevInitial} → ${v.initial} 元。`,
-      `现金 ${v.cash}、总资产 ${v.totalAssets}、已兑现 ${v.realizedPnl}（= 总资产 + 持仓浮盈 − 初始资金）、累计盈亏 ${v.netPnl} 均已随新初始资金重算。`,
+      `现金 ${v.cash}、总资产 ${v.totalAssets}、已兑现 ${v.realizedPnl}（= 总资产 − 持仓浮盈 − 初始资金）、累计盈亏 ${v.netPnl} 均已随新初始资金重算。`,
       '本次修改只改「初始资金」这一项，未改动成交流水、可用现金与持仓成本价。',
       '\n模拟仓为本地记账，不接券商、不构成交易建议。',
     ].filter(Boolean).join('\n');
@@ -386,7 +386,7 @@ function renderIntraday(v) {
 function renderPortfolio(v) {
   const sign = (n) => (n == null ? '-' : `${n > 0 ? '+' : ''}${n}`);
   const head = v.cash != null
-    ? `模拟仓 · 可用现金 ${v.cash}${v.quotesReliable === false ? '，总资产/市值/盈亏：行情不可用（缺价不以 0 估值，暂不显示）' : `，总资产 ${v.totalAssets ?? '-'}（现金 + 持仓市值 ${v.totalValue}），初始资金 ${v.initialCash ?? '-'}，当日盈亏 ${v.totalDayPnl ?? '-'}${v.totalBaseDayPnl != null ? `（昨仓不操作 ${sign(v.totalBaseDayPnl)}，今日操作增量 ${sign(v.totalOpDayPnl)}）` : ''}${v.dayPnlSettled != null && v.dayPnlSettled !== 0 ? `（含已了结持仓 ${v.dayPnlSettled >= 0 ? '+' : ''}${v.dayPnlSettled}）` : ''}；已兑现 ${v.realizedPnl ?? '-'}（= 总资产 + 持仓浮盈 − 初始资金，已实现部分），持仓浮盈 ${v.openPnl ?? '-'}（Σ(现价−成本价)×股数），累计盈亏 ${v.netPnl ?? '-'}（= 已兑现 + 持仓浮盈 = 总资产 − 初始资金）`}。\n`
+    ? `模拟仓 · 可用现金 ${v.cash}${v.quotesReliable === false ? '，总资产/市值/盈亏：行情不可用（缺价不以 0 估值，暂不显示）' : `，总资产 ${v.totalAssets ?? '-'}（现金 + 持仓市值 ${v.totalValue}），初始资金 ${v.initialCash ?? '-'}，当日盈亏 ${v.totalDayPnl ?? '-'}${v.totalBaseDayPnl != null ? `（昨仓不操作 ${sign(v.totalBaseDayPnl)}，今日操作增量 ${sign(v.totalOpDayPnl)}）` : ''}${v.dayPnlSettled != null && v.dayPnlSettled !== 0 ? `（含已了结持仓 ${v.dayPnlSettled >= 0 ? '+' : ''}${v.dayPnlSettled}）` : ''}；已兑现 ${v.realizedPnl ?? '-'}（= 总资产 − 持仓浮盈 − 初始资金，已实现部分），持仓浮盈 ${v.openPnl ?? '-'}（Σ(现价−成本价)×股数），累计盈亏 ${v.netPnl ?? '-'}（= 已兑现 + 持仓浮盈 = 总资产 − 初始资金）`}。\n`
     : '';
   const notes = [];
   if (v.quotesReliable === false) notes.push('⚠ 行情接口不可用或持仓缺价：总资产、持仓市值、净盈亏、当日盈亏暂不显示（不以 0 估值误导），请稍后重试。');
@@ -995,7 +995,7 @@ export function apply(ctx) {
       holdings: { type: 'array', items: { type: 'object', additionalProperties: true, properties: { symbol: { type: 'string' }, shares: { type: 'number' }, costPrice: { type: 'number' }, realizedPnl: { type: 'number' }, name: { type: 'string' } } }, description: 'sync 必填：目标持仓快照数组 [{symbol,shares,costPrice,realizedPnl?}, ...]；shares=0 表示已清仓，realizedPnl 为截图累计盈亏（用于反推卖价）' },
       dryRun: { type: 'boolean', description: 'sync 时 true 只返回反算计划不落盘（默认 false 直接执行）' },
       cash: { type: 'number', description: 'setCash 现金目标值（≥0；直接覆盖当前可用现金，不改流水/持仓/初始资金）' },
-      initial: { type: 'number', description: 'setInitial 初始资金目标值（正数；默认 1710000，已兑现 = 总资产 + 持仓浮盈 − 初始资金 随之重算）' },
+      initial: { type: 'number', description: 'setInitial 初始资金目标值（正数；默认 1710000，已兑现 = 总资产 − 持仓浮盈 − 初始资金 随之重算）' },
       adjustment: { type: 'number', description: 'setCash 可选：在当前现金基础上的增量（正/负），与 cash 二选一' },
       includeCleared: { type: 'boolean', description: 'list 时是否在文本输出里展开「已了结持仓」明细（默认 false 仅给概要计数与合计盈亏；页面另有「已了结持仓」按钮）' },
     },
