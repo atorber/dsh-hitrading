@@ -19,6 +19,8 @@ git push origin main --follow-tags
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-10
+
 - **每日盈亏记录新增按月累计统计与展示**：
   - 后端与工具（`lib/ops.js`、`index.js`）：`portfolio.daypnl` 在全量 `daily` 记录上按月聚合输出 `monthly[]`（含记录天数、盈/亏天、月累计盈亏、全月齐全时才汇总的不操作盈亏、操作增量及覆盖天数、最佳/最差单日与月末总资产/现金，不受 `count` 截断影响），并支持可选 `month`（`YYYY-MM`）参数筛选明细；`renderDayPnlList` 同步在明细前输出按月累计段落，`hitrading_portfolio` 新增 `month` 并透传 `count`。
   - 控制台（`client.js`）：「每日盈亏」面板在明细上方新增「按月累计」汇总表（含多月底部的「全部合计」行），点击任一月份行即可筛选下方每日明细、再次点击或点「显示全部月份」还原；内置 API 文档同步更新。
@@ -138,7 +140,8 @@ git push origin main --follow-tags
 
 首个公开版本：11 个 Agent 工具 + 11-Tab 控制台 + 独立本地 HTTP 服务（默认 8099），SQLite 持久化自选/持仓/预警，纯分析不下单。
 
-[Unreleased]: https://github.com/atorber/dsh-hitrading/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/atorber/dsh-hitrading/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/atorber/dsh-hitrading/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/atorber/dsh-hitrading/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/atorber/dsh-hitrading/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/atorber/dsh-hitrading/compare/v1.3.0...v1.3.1
