@@ -8,6 +8,7 @@ import { getWeibos } from './lib/weibo.js';
 import { runOp, captureDailyPnlAuto, captureIntradayPnl } from './lib/ops.js';
 import { captureAuctionSnapshot } from './lib/auction.js';
 import { openStore, defaultDbPath } from './lib/db.js';
+import { netStats } from './lib/http.js';
 import { PKG_NAME, VERSION, REPO_URL, DOCS_URL } from './lib/version.js';
 
 const SKILL_PATH = new URL('./skills/hitrading/SKILL.md', import.meta.url);
@@ -30,6 +31,7 @@ const tables = {
   daily: store.table('daily'), // 模拟仓每日盈亏记录（按北京时间日期）
   intraday: store.table('intraday'), // 模拟仓盘中每分钟盈亏采样（key=日期:hhmm）
   sync: store.table('sync'),   // S3 数据同步配置与状态
+  kbars: store.table('kbars'), // 日K收盘价的当天缓存（T-n 涨跌幅用，减少对数据源的重复请求）
 };
 
 const json = (res, status, payload) => {
@@ -83,6 +85,11 @@ const server = createServer(async (req, res) => {
         ok: true,
         value: { service: 'hitrading', name: PKG_NAME, version: VERSION, repo: REPO_URL, docs: DOCS_URL, time: new Date().toISOString() },
       });
+    }
+
+    // 各数据源的请求统计（请求数、合并次数、冷却次数等），用于确认限流优化效果
+    if (url.pathname === '/net') {
+      return json(res, 200, { ok: true, value: netStats() });
     }
 
     // 其他 Agent 可直接拉取 SKILL.md 安装
@@ -199,4 +206,9 @@ server.listen(PORT, HOST, () => {
   console.log(`[HiTrading] v${VERSION} 本地 HTTP 服务已启动：http://${HOST}:${PORT}`);
   console.log(`[HiTrading] 示例：curl -s "http://${HOST}:${PORT}/api?op=quote&symbols=600519,000001"`);
   console.log(`[HiTrading] 存储：${DB_PATH}${TOKEN ? '（token 鉴权已启用）' : ''}`);
+  // 预热：启动 5 秒后在后台取一遍自选股的日K收盘（当天首次约 3 分钟，之后当天内直接复用），
+  // 页面打开时不必等这些请求；失败不影响服务
+  setTimeout(() => {
+    runOp('watchlist.list', {}, tables).catch(() => {});
+  }, 5000).unref();
 });

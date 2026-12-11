@@ -117,12 +117,24 @@ curl -s "http://127.0.0.1:8099/api?op=screen&sort=changepercent&pctMin=5&turnove
 curl -s "http://127.0.0.1:8099/api?op=energy&days=20"
 ```
 
-返回 `value.stats`：`date total delta ma5 rangeAvg rangeMax rangeMin pctSh pctCyb pctKc vsMa5Pct status`（金额单位：亿元；`status` 为 放量/平量/缩量，规则：最新合计较 5 日均额 ±10%）；
+返回 `value.stats`：`date total delta ma5 rangeAvg rangeMax rangeMin pctSh pctCyb pctKc vsMa5Pct status`（金额单位：亿元；`status` 为 放量/平量/缩量，规则：最新合计较 5 日均额 ±10%）。**盘中**（最新交易日未收盘，`stats.intraday=true`）另有 `asOfText`（截至时刻）与 `sameTime{asOfText,latestCum,prevDate,prevCum,diff,diffPct,status}`（`prevDate`、`prevCum` 为前一交易日同一时刻的累计值，即对比基准）：此时 `total` 为今日截至 `asOfText` 的累计值，`status` 改按「今日累计 ÷ 昨日同一时刻的累计值」±10% 判定，`delta`、`vsMa5Pct` 为 null，`ma5` 与区间统计只按已收盘交易日计算（全天对比收盘后才有意义）；
 `value.breadth`：`up down flat limitUp limitDown total upRatio`（当日涨跌家数与涨停跌停，数据源限流时缺省）；
-`value.sentiment`：`score label zone{key,label,sustained,hint} parts{amount,breadth,limit} latestAmount ma5Amount vsMa5Pct`——情绪评估（0-100）：量能40% + 涨跌家数35% + 涨停跌停25%；量能档位遵循「1万亿以下谨慎区、1.5万亿以上参与区（持续=强力做多，不持续=警惕头部）」；
-`value.series[]`：`date sh sz bj total delta ma5 pctSh pctCyb pctKc`（按日期升序，最后一条为最新交易日）。
+`value.sentiment`：`score label zone{key,label,sustained,hint} parts{amount,breadth,limit} latestAmount ma5Amount vsMa5Pct intraday sameTimeDiffPct`——情绪评估（0-100）：量能40% + 涨跌家数35% + 涨停跌停25%；量能档位遵循「1万亿以下谨慎区、1.5万亿以上参与区（持续=强力做多，不持续=警惕头部）」。盘中（`intraday=true`）档位按近 5 日日均（不含今日）定，`latestAmount` 即该定档金额、`vsMa5Pct` 为 null，另给出 `sameTimeDiffPct`（今日累计较昨日同一时刻的 %，缩量 10% 以上时量能分同样打折）；
+`value.series[]`：`date sh sz bj total delta ma5 pctSh pctCyb pctKc`（按日期升序，最后一条为最新交易日；盘中该条带 `partial:true asOfText`，`delta`、`ma5` 为 null）。
 
-口径：沪市=上证指数成交额，深市=深证综指成交额，京市=北证50成分股成交额（北交所无全市场指数）；盘中最新一根为当日累计值。
+口径：沪市=上证指数成交额，深市=深证综指成交额，京市=北证50成分股成交额（北交所无全市场指数）；盘中最新一根为当日截至当前时刻的累计值，不参与全天对比。
+
+### energyIntraday — 市场分钟量能（近 5 个交易日累计成交额对比）
+
+参数：无
+
+```bash
+curl -s "http://127.0.0.1:8099/api?op=energyIntraday"
+```
+
+用途：判断**当前量能相对昨日同期**是放量还是缩量（日级 `energy` 盘中也会给出同一评估 `stats.sameTime`；其最新一根要收盘后才是全天值）。
+
+返回 `value.series[]`：`date isLatest total coveredTo cum[]`——各交易日**开盘起截至每一分钟的累计成交额**（亿，沪深两市合计、不含京市——腾讯分时不提供北证50 分钟成交额，京市约占全市场 1%），按日期升序，共 5 个交易日（含最新交易日）；`cum` 与 `value.minutes[]`（`570`=09:30 起，跳过午休接 `781`=13:01，至 `900`=15:00，共 241 个）等长；盘中最新交易日的 `coveredTo` 为当前分钟的下标，其后的 `cum` 不再增长；`value.compare`：`asOfText latestCum prevDate prevCum diff diffPct status prior[{date,cum}]`——最新交易日截至当前分钟 vs 前一交易日（`prevDate`，对比基准）同一分钟的累计值（`status` 为同期评估：较昨日同期 ±10% 记为放量/缩量，其余平量；`prior` 为其余各交易日同一分钟的累计值）；`value.notes[]`：数据口径说明；由分钟数据累计的全天合计不含京市，比日级成交额（沪深京合计）低约 1%，同期对比双方口径相同、不受影响；`value.stale`：true 表示分钟数据源暂时取不到最新数据，当前为 10 分钟内最近一次成功的结果（以其中的「截至」时刻为准）。
 
 ### powerful — 强势股（当日涨幅 > 7%）
 
@@ -136,7 +148,9 @@ curl -s "http://127.0.0.1:8099/api?op=powerful&date=2026-11-06"
 返回 `value.items[]`：`code name pct(当日涨幅%) close(前复权收盘) industry zt{ lbc(连板) fbt(首封) fund(封单,元) zbc(炸板) zttj{days,ct} } latestPct latestPrice(当前实时涨跌/价)`；
 `value.dates[]`（降序）：`date count isLatest` —— 最近 10 个交易日每日强势股数量；
 `value.stats`：`count ztCount maxLbc avgPct`。
-历史日期首次查询会扫描全市场日K（约 20 秒）并按日缓存进 SQLite，之后秒出。
+历史日期首次查询会扫描全市场日K（约 20 秒）并按日缓存进 SQLite，之后秒出。扫描被数据源限流中止时会报错并保存进度，稍后重试可从中断处继续。
+
+**数据源限流时的表现**：各工具的请求都经过统一调度（按数据源控制间隔与并发、合并重复请求）。数据源限流时，行情与广度会沿用最近一次成功结果（页面与部分输出标注「数据源暂未更新」），持续失败则返回「正在冷却」的错误——稍等片刻后重试即可，无需反复调用。
 
 ### limitup — 涨停板（按连板梯队分组）
 

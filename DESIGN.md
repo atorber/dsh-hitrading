@@ -80,7 +80,7 @@ dsh-hitrading/                  # 单个 bundle 包 @atorber/hitrading（GitHub:
 | `hitrading_kline` | `symbol`, `period`(day/week/minute), `limit`/日期范围, `adjust` | OHLCV 数组 + 简单技术指标 | C1 C2 |
 | `hitrading_analysis` | `symbol` | 技术面（MA/MACD/RSI/KDJ）+ 基本面概览（PE/PB/市值） | C2 |
 | `hitrading_screen` | 条件：PE/市值/涨跌幅/换手/量比范围、排序 | 匹配股票列表（含关键指标） | C3 |
-| `hitrading_market_energy` | `days`(20/40/60) | 沪深京成交额序列 + 量能状态 | C1 |
+| `hitrading_market_energy` | `days`(20/40/60), `intraday` | 沪深京成交额序列 + 量能状态（盘中按昨日同期评估，日级对比只算已收盘交易日）；分钟级为近 5 日累计成交额曲线，对比基准为前一交易日同期 | C1 |
 | `hitrading_powerful` | `date?` | 指定交易日涨幅>7%的股票 + 涨停连板 | C6 |
 | `hitrading_limitup` | `date?` | 指定交易日涨停股，按连板梯队分组 | C6 |
 | `hitrading_auction` | `date?`, `force?` | 盘前竞价：异动/指数/涨跌家数/竞价量委比；9:15–9:25 实时、9:25 定格快照、非交易时段开盘价重建 | C6 |

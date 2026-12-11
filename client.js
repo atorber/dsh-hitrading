@@ -8,7 +8,24 @@ window.__ModuleLoader__.load({
     const NS = 'hitrading';
     const PANEL_ID = 'hitrading';
 
+    // 只读操作：返回前的相同请求合并为一次，避免同一页面内重复占用数据源额度（写操作不合并）
+    const READ_OPS = new Set([
+      'portfolio.list', 'portfolio.trades', 'portfolio.daypnl', 'portfolio.intraday', 'watchlist.list',
+      'quote', 'kline', 'analysis', 'screen', 'energy', 'energyIntraday', 'powerful', 'limitup', 'auction',
+      'news', 'weibo', 'weibo.task', 'weibo.model.options', 'weibo.model.get', 'alerts.list', 'sync.config.get',
+    ]);
+    const inflight = new Map();
     async function api(op, args = {}) {
+      if (!READ_OPS.has(op)) return request(op, args);
+      const key = `${op}:${JSON.stringify(args)}`;
+      const running = inflight.get(key);
+      if (running) return running;
+      const job = request(op, args).finally(() => { if (inflight.get(key) === job) inflight.delete(key); });
+      inflight.set(key, job);
+      return job;
+    }
+
+    async function request(op, args) {
       const res = await fetch('/api/hitrading', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -207,6 +224,10 @@ window.__ModuleLoader__.load({
 .htx-badgeFlat{color:var(--dsw-alias-label-secondary);border-color:var(--dsw-alias-border-l3);background:var(--dsw-specific-sidebar-fill)}
 .htx-chartNote{margin:6px 0 0;font-size:11px;line-height:1.7;color:var(--dsw-alias-label-tertiary)}
 .htx-chartNote b{font-weight:600;color:var(--dsw-alias-label-secondary)}
+.htx-intraLegend{display:flex;flex-wrap:wrap;gap:4px 14px;margin:0 0 8px;font-size:11px;color:var(--dsw-alias-label-secondary)}
+.htx-intraLegendItem{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.htx-intraLegendItem b{font-weight:600}
+.htx-intraSwatch{display:inline-block;width:14px;height:3px;border-radius:2px}
 .htx-inlineUp{color:var(--dsw-alias-state-error-primary)}
 .htx-inlineDown{color:var(--dsw-alias-state-success-primary)}
 
@@ -602,8 +623,22 @@ window.__ModuleLoader__.load({
       }, [...deps, tick]);
       useEffect(() => {
         if (!refreshMs) return;
-        const t = window.setInterval(reload, refreshMs);
-        return () => window.clearInterval(t);
+        // 标签页不可见时跳过刷新（后台页面不再占用数据源额度），回到页面时立即补刷一次
+        let skipped = false;
+        const t = window.setInterval(() => {
+          if (document.hidden) { skipped = true; return; }
+          reload();
+        }, refreshMs);
+        const onVisible = () => {
+          if (document.hidden || !skipped) return;
+          skipped = false;
+          reload();
+        };
+        document.addEventListener('visibilitychange', onVisible);
+        return () => {
+          window.clearInterval(t);
+          document.removeEventListener('visibilitychange', onVisible);
+        };
       }, [refreshMs, reload]);
       return { ...state, reload };
     }
@@ -1218,11 +1253,15 @@ window.__ModuleLoader__.load({
         h('text', { x: padL - 8, y: y(t) + 3.5, textAnchor: 'end', fontSize: 9.5, fill: 'var(--dsw-alias-label-tertiary)', style: { fontVariantNumeric: 'tabular-nums' } }, String(t))));
       const bands = series.map((r, i) => {
         const up = (r.pctSh ?? 0) >= 0;
+        const color = up ? '#e63946' : '#2a9d8f';
         return h('rect', {
           key: `b${r.date}`, x: xMid(i) - bw / 2, y: y(r.total ?? 0), width: bw,
           height: Math.max(1, y(0) - y(r.total ?? 0)),
-          fill: up ? '#e63946' : '#2a9d8f', rx: 1,
-        }, h('title', null, `${r.date} 合计 ${r.total} 亿（沪 ${r.sh} / 深 ${r.sz} / 京 ${r.bj}） 上证 ${r.pctSh >= 0 ? '+' : ''}${r.pctSh}%`));
+          fill: color, rx: 1,
+          // 盘中：当日尚未收盘，柱体半透明 + 虚线边框，提示这只是截至当前时刻的累计值
+          opacity: r.partial ? 0.45 : 1,
+          stroke: r.partial ? color : 'none', strokeWidth: r.partial ? 1 : 0, strokeDasharray: r.partial ? '2 2' : undefined,
+        }, h('title', null, `${r.date}${r.partial ? `（盘中，截至 ${r.asOfText || '-'}，全天对比收盘后才有意义）` : ''} 合计 ${r.total} 亿（沪 ${r.sh} / 深 ${r.sz} / 京 ${r.bj}） 上证 ${r.pctSh >= 0 ? '+' : ''}${r.pctSh}%`));
       });
       const maPts = series.map((r, i) => (r.ma5 == null ? null : `${xMid(i)},${y(r.ma5)}`)).filter(Boolean).join(' ');
       const labels = [];
@@ -1243,6 +1282,10 @@ window.__ModuleLoader__.load({
 
     const yi = (v, d = 1) => (v == null ? '-' : Number(v).toLocaleString('zh-CN', { maximumFractionDigits: d, minimumFractionDigits: 0 }));
     const signed = (v, d = 1) => (v == null ? '-' : `${v > 0 ? '+' : ''}${yi(v, d)}`);
+    /** 指标卡（量能页日级指标与分钟量能卡片共用）。 */
+    const Metric = (label, value, cls) => h('div', { className: 'htx-metric' },
+      h('p', { className: 'htx-metricLabel' }, label),
+      h('p', { className: 'htx-metricValue' + (cls ? ' ' + cls : '') }, value));
 
     /**
      * 模拟仓当日盘中盈亏趋势图（分时折线）。
@@ -1401,6 +1444,167 @@ window.__ModuleLoader__.load({
     }
     const pctStr = (v) => (v == null ? '-' : `${v > 0 ? '+' : ''}${v}%`);
 
+    // ---------- 分钟量能：近 5 个交易日累计成交额对比 ----------
+    // 历史交易日配色（由近及远），避开本页表示涨跌的红/绿；最新交易日固定用主蓝加粗
+    const INTRADAY_PRIOR_COLORS = ['#e76f51', '#0891b2', '#8e44ad', '#8a94a6'];
+    const INTRADAY_LATEST_COLOR = '#2f6fed';
+    const minuteText = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+    /** 各交易日曲线颜色：最新交易日主蓝，其余按距最新交易日由近及远取色。 */
+    const intradayColor = (series, s) => {
+      const latest = series.find((p) => p.isLatest) || series[series.length - 1];
+      if (s === latest) return INTRADAY_LATEST_COLOR;
+      const prior = series.filter((p) => p !== latest);
+      return INTRADAY_PRIOR_COLORS[(prior.length - 1 - prior.indexOf(s)) % INTRADAY_PRIOR_COLORS.length];
+    };
+
+    /**
+     * 近 5 个交易日累计成交额对比图：每个交易日一条「开盘起截至该分钟的累计成交额」曲线（沪深两市合计、不含京市，亿）。
+     * minutes：交易分钟轴（09:30=570 起，跳过午休接 13:01=781 至 15:00=900）；
+     * series：[{date,isLatest,cum[],total,coveredTo}]，cum 与 minutes 等长，coveredTo 为最后一个有数据分钟的下标；
+     * step：采样粒度（相邻两个点间隔的分钟数）。
+     */
+    function EnergyIntradayChart({ minutes, series, step, height = 250, baseLabel = '昨日' }) {
+      const [hov, setHov] = useState(null); // 悬停命中的采样点下标（minutes 中）
+      if (!minutes?.length || !series?.length) return null;
+      const W = 780, H = height;
+      const padL = 60, padR = 14, padT = 14, padB = 24;
+      const plotR = W - padR;
+      // 横轴沿用 PnlChart 的午休压缩：上午原样，午后整体左移 90 分钟（11:30 与 13:00 同一格）
+      const T0 = 570, T1 = 810;
+      const cm = (m) => (m <= 690 ? m : m < 780 ? 690 : m - 90);
+      const x = (m) => padL + ((cm(m) - T0) / (T1 - T0)) * (plotR - padL);
+      const { max, ticks } = niceScale(Math.max(1, ...series.map((s) => s.total ?? 0)));
+      const y = (v) => padT + (1 - v / max) * (H - padT - padB);
+      const latest = series.find((s) => s.isLatest) || series[series.length - 1];
+      // 采样网格：每 step 分钟一个点，并始终包含最后一个分钟
+      const last = minutes.length - 1;
+      const grid = [];
+      for (let i = 0; i <= last; i += step) grid.push(i);
+      if (grid[grid.length - 1] !== last) grid.push(last);
+      const paths = series.map((s) => {
+        // 只画到已有数据的分钟；末端点不在网格上时（盘中）单独补上
+        const idxs = grid.filter((i) => i <= s.coveredTo);
+        if (s.coveredTo >= 0 && idxs[idxs.length - 1] !== s.coveredTo) idxs.push(s.coveredTo);
+        return { s, color: intradayColor(series, s), idxs };
+      });
+      const gridEls = ticks.map((t) => h('g', { key: `g${t}` },
+        h('line', { x1: padL, y1: y(t), x2: plotR, y2: y(t), stroke: 'var(--dsw-alias-border-l3)', strokeWidth: t === 0 ? 1 : 0.5, strokeDasharray: t === 0 ? '0' : '3 3' }),
+        h('text', { x: padL - 8, y: y(t) + 3.5, textAnchor: 'end', fontSize: 9.5, fill: 'var(--dsw-alias-label-tertiary)', style: { fontVariantNumeric: 'tabular-nums' } }, yi(t, 0))));
+      // 历史交易日先画，最新交易日最后画（压在最上层）；前一交易日是对比基准，画成较粗的虚线，更早的交易日淡化
+      const prev = series.indexOf(latest) > 0 ? series[series.indexOf(latest) - 1] : null;
+      const lineEls = [...paths].sort((a, b) => (a.s === latest ? 1 : 0) - (b.s === latest ? 1 : 0)).map(({ s, color, idxs }) => (idxs.length
+        ? h('path', {
+            key: s.date, fill: 'none', stroke: color,
+            strokeWidth: s === latest ? 2.2 : s === prev ? 1.8 : 1,
+            opacity: s === latest ? 1 : s === prev ? 0.95 : 0.4,
+            strokeDasharray: s === prev ? '6 4' : undefined,
+            strokeLinejoin: 'round', strokeLinecap: 'round',
+            d: idxs.map((i, k) => `${k ? 'L' : 'M'}${x(minutes[i]).toFixed(1)},${y(s.cum[i]).toFixed(1)}`).join(' '),
+          })
+        : null));
+      const endPt = latest.coveredTo >= 0 ? { m: minutes[latest.coveredTo], v: latest.cum[latest.coveredTo] } : null;
+      const xt = [[570, '09:30'], [630, '10:30'], [690, '11:30/13:00'], [840, '14:00'], [900, '15:00']];
+      // 悬停：鼠标横坐标换算成 SVG 坐标后，吸附到最近的采样点
+      const onMove = (e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        if (!r.width) return;
+        const vx = padL + ((e.clientX - r.left) / r.width) * (plotR - padL);
+        let best = null, bd = Infinity;
+        for (const i of grid) {
+          const d = Math.abs(x(minutes[i]) - vx);
+          if (d < bd) { bd = d; best = i; }
+        }
+        setHov(best);
+      };
+      // 竖向参考线 + 数值气泡：该时刻各交易日的累计成交额，以及最新交易日较前一交易日（对比基准）同期的偏离
+      const tip = (() => {
+        if (hov == null) return null;
+        const hx = x(minutes[hov]);
+        const rows = paths
+          .map(({ s, color }) => ({ s, color, v: hov <= s.coveredTo ? s.cum[hov] : null }))
+          .sort((a, b) => (b.s === latest ? 1 : 0) - (a.s === latest ? 1 : 0));
+        const lv = rows.find((r) => r.s === latest)?.v;
+        const pv = prev && hov <= prev.coveredTo ? prev.cum[hov] : null;   // 对比基准：前一交易日同一时刻的累计值
+        const lines = [{ tx: minuteText(minutes[hov]), bold: true }];
+        for (const r of rows) lines.push({ tx: `${r.s.date.slice(5)}${r.s === prev ? `（${baseLabel}）` : ''}  ${yi(r.v, 1)}`, color: r.color, bold: r.s === latest });
+        if (lv != null && pv != null) {
+          const d = lv - pv;
+          const dp = pv > 0 ? (d / pv) * 100 : null;
+          lines.push({ tx: `较${baseLabel}同期 ${signed(d)}（${pctStr(dp)}）`, color: d > 0 ? '#e63946' : d < 0 ? '#2a9d8f' : undefined });
+        }
+        const bw = 186, bh = 14 + lines.length * 13;
+        const bx = hx + 12 + bw > plotR ? hx - 12 - bw : hx + 12;
+        const by = 6;
+        return h('g', { className: 'htx-pnlTip' },
+          h('line', { x1: hx, y1: padT, x2: hx, y2: H - padB, stroke: 'var(--dsw-alias-border-l2, #bbb)', strokeWidth: 1, strokeDasharray: '3 3' }),
+          rows.map((r) => (r.v == null ? null : h('circle', { key: r.s.date, cx: hx, cy: y(r.v), r: 2.5, fill: r.color }))),
+          h('rect', { x: bx, y: by, width: bw, height: bh, rx: 4, fill: 'var(--dsw-alias-bg-card, #fff)', stroke: 'var(--dsw-alias-border-l2, #ddd)', strokeWidth: 1, opacity: 0.96 }),
+          lines.map((ln, i) => h('text', { key: i, x: bx + 9, y: by + 16 + i * 13, fontSize: 10.5, fill: ln.color || 'var(--dsw-alias-label-secondary, #555)', fontWeight: ln.bold ? 600 : 400, style: { fontVariantNumeric: 'tabular-nums' } }, ln.tx)));
+      })();
+      return h('svg', { viewBox: `0 0 ${W} ${H}`, style: { width: '100%', height: 'auto', display: 'block' }, role: 'img', 'aria-label': '近 5 个交易日累计成交额对比图' },
+        h('g', null, gridEls),
+        h('g', null, lineEls),
+        endPt ? h('circle', { cx: x(endPt.m), cy: y(endPt.v), r: 3, fill: INTRADAY_LATEST_COLOR, stroke: 'var(--dsw-alias-bg-card, #fff)', strokeWidth: 1 },
+          h('title', null, `${latest.date} 截至 ${minuteText(endPt.m)} 累计 ${yi(endPt.v)} 亿`)) : null,
+        h('g', null, xt.map(([m, lb]) => h('text', { key: lb, x: Math.min(x(m), plotR - 12), y: H - 7, textAnchor: 'middle', fontSize: 9.5, fill: 'var(--dsw-alias-label-tertiary)' }, lb))),
+        tip,
+        h('rect', { x: padL, y: padT, width: plotR - padL, height: H - padT - padB, fill: 'transparent', style: { cursor: 'crosshair' }, onMouseMove: onMove, onMouseLeave: () => setHov(null) }));
+    }
+
+    /** 量能页顶部卡片：近 5 个交易日「开盘起累计成交额」对比（最新交易日 vs 历史同期），数据每 60 秒自动刷新。 */
+    function EnergyIntradayCard() {
+      const [step, setStep] = useState(5);   // 采样粒度（分钟）：默认 5 分钟，可切 1 分钟
+      const data = useData(() => api('energyIntraday'), [], { refreshMs: 60_000 });
+      const v = data.value;
+      const series = v?.series || [];
+      const minutes = v?.minutes || [];
+      const cmp = v?.compare || null;
+      const latest = series.find((s) => s.isLatest) || series[series.length - 1];
+      const now = new Date();
+      const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      const isToday = !!latest && latest.date === todayStr;
+      // 对比基准 = 前一个交易日：最新交易日就是今天时即「昨日」，否则称「前一交易日」
+      const prev = latest && series.indexOf(latest) > 0 ? series[series.indexOf(latest) - 1] : null;
+      const baseLabel = isToday ? '昨日' : '前一交易日';
+      const partial = !!latest && latest.coveredTo < minutes.length - 1;   // 最新交易日尚未走完（盘中）
+      const trendCls = cmp?.diff == null ? '' : cmp.diff > 0 ? 'htx-up' : cmp.diff < 0 ? 'htx-down' : '';
+      return h('div', { className: 'htx-card' },
+        h('div', { className: 'htx-row', style: { justifyContent: 'space-between', marginBottom: 10 } },
+          h('div', { className: 'htx-row', style: { margin: 0, gap: 8 } },
+            h('h3', { className: 'htx-cardTitle', style: { margin: 0 } }, '分钟量能 · 近 5 个交易日累计成交额对比'),
+            v?.stale ? h('span', { className: 'htx-metaWarn', title: '腾讯分钟数据源暂时没有返回最新数据，以下为最近一次成功获取的结果' }, '数据源暂未更新') : null,
+            data.error ? h('span', { className: 'htx-metaWarn', title: `刷新失败：${data.error}` }, '刷新失败') : null),
+          h('div', { className: 'htx-row', style: { margin: 0, gap: 8 } },
+            h(Seg, {
+              value: step, ariaLabel: '采样粒度',
+              options: [{ value: 5, label: '5 分钟' }, { value: 1, label: '1 分钟' }],
+              onChange: setStep,
+            }),
+            h(RefreshBtn, { busy: data.refreshing, onClick: () => data.reload(), label: '立即刷新分钟量能数据' }))),
+        !v
+          ? (data.error ? h(ErrorBox, { error: `分钟量能暂不可用：${data.error}` }) : h(Spinner))
+          : h('div', null,
+            cmp ? h('div', { className: 'htx-metrics', style: { gridTemplateColumns: 'repeat(auto-fill,minmax(150px,1fr))' } },
+              Metric(`${isToday ? '今日' : '最新交易日'}累计 · 截至 ${cmp.asOfText}`, yi(cmp.latestCum)),
+              Metric(`${baseLabel}同期累计 · ${cmp.prevDate.slice(5)}`, yi(cmp.prevCum)),
+              Metric(`较${baseLabel}同期（亿）`, signed(cmp.diff), trendCls),
+              Metric(`较${baseLabel}同期（%）`, pctStr(cmp.diffPct), trendCls),
+              Metric('量能评估', cmp.status || '-', cmp.status === '放量' ? 'htx-up' : cmp.status === '缩量' ? 'htx-down' : '')) : null,
+            h('div', { className: 'htx-intraLegend' },
+              [...series].reverse().map((s) => h('span', { key: s.date, className: 'htx-intraLegendItem' },
+                h('i', { className: 'htx-intraSwatch', style: { background: intradayColor(series, s) } }),
+                `${s.date.slice(5)}${s === latest ? (isToday ? '（今日）' : '（最新）') : s === prev ? `（${baseLabel} · 对比基准）` : ''}`,
+                h('b', null, s === latest && partial ? `截至 ${cmp?.asOfText || '-'} ${yi(s.total)} 亿` : `全天 ${yi(s.total)} 亿`)))),
+            h(EnergyIntradayChart, { minutes, series, step, baseLabel }),
+            h('p', { className: 'htx-chartNote' },
+              '曲线=当日开盘起截至该分钟的累计成交额（亿元，沪市 + 深市、不含京市——腾讯分时不提供北证50 分钟成交额，京市约占全市场 1%），最新交易日加粗，对比基准（' + baseLabel + '）为虚线，更早的交易日淡化；同一时刻曲线越高，代表成交越多。',
+              '对比评估：今日累计较' + baseLabel + '同期 ±10% 记为放量/缩量，其余为平量；刚开盘时成交时间还短，对比波动较大。',
+              '口径：沪市取上证指数、深市取深证综指成交额，与下方日级趋势图的沪深口径一致。',
+              '由分钟数据累计的全天合计不含京市，会比下方日级表（沪深京合计）低约 1%，属正常；同期对比双方口径相同，不受影响。',
+              partial ? '最新交易日的曲线盘中延伸到当前分钟，其余为历史全天。' : '',
+              '数据每 60 秒自动刷新，仅供参考，不构成投资建议。')));
+    }
+
     function EnergyView() {
       const [days, setDays] = useState(20);
       const [sort, setSort] = useState({ key: null, dir: null });
@@ -1412,9 +1616,9 @@ window.__ModuleLoader__.load({
       const br = v.breadth || null;         // 涨跌家数
 
       // 情绪指针位置：分数 0-100 映射到三段区条（0-1万 谨慎 | 1-1.5万 过渡 | 1.5万+ 参与）
-      // 用 8000~18000 亿量程把「当前合计额」定位到区条上；情绪分做指针颜色
+      // 用 8000~18000 亿量程把「定档依据金额」定位到区条上：收盘后=当日合计，盘中=近 5 日日均（今日未收盘）；情绪分做指针颜色
       const needlePct = (() => {
-        const a = st.total;
+        const a = st.intraday ? st.ma5 : st.total;
         if (a == null) return null;
         const lo = 8000, hi = 18000;
         return Math.max(0, Math.min(100, ((a - lo) / (hi - lo)) * 100));
@@ -1423,7 +1627,11 @@ window.__ModuleLoader__.load({
       const sentLabelCls = sent ? (sent.score >= 60 ? 'htx-up' : sent.score <= 35 ? 'htx-down' : '') : '';
 
       const columns = [
-        { label: '日期', render: (r) => h('span', { style: { fontVariantNumeric: 'tabular-nums' } }, r.date) },
+        {
+          label: '日期',
+          render: (r) => h('span', { style: { fontVariantNumeric: 'tabular-nums' } }, r.date,
+            r.partial ? h('span', { className: 'htx-badge htx-badgeFlat', style: { marginLeft: 6 }, title: '盘中：合计为截至当前时刻的累计值，不计入较前日与区间统计' }, `盘中截至 ${r.asOfText || '-'}`) : null),
+        },
         { label: '沪市(亿)', render: (r) => yi(r.sh), align: 'right' },
         { label: '深市(亿)', render: (r) => yi(r.sz), align: 'right' },
         { label: '京市(亿)', render: (r) => yi(r.bj), align: 'right', headerTitle: '北证50成分股成交额（京市口径）' },
@@ -1459,11 +1667,11 @@ window.__ModuleLoader__.load({
         : rows;
 
       const statusClass = st.status === '放量' ? ' htx-badgeUp' : st.status === '缩量' ? ' htx-badgeDown' : st.status === '平量' ? ' htx-badgeFlat' : ' htx-badgeFlat';
-      const metric = (label, value, cls) => h('div', { className: 'htx-metric' },
-        h('p', { className: 'htx-metricLabel' }, label),
-        h('p', { className: 'htx-metricValue' + (cls ? ' ' + cls : '') }, value));
+      const metric = Metric;   // 指标卡（与分钟量能卡片共用）
 
       return h('div', null,
+        // 分钟量能置于页面最上方，且独立于日级数据：日级数据加载中或失败时它仍可查看
+        h(EnergyIntradayCard),
         h('div', { className: 'htx-toolbar' },
           h(Field, { label: '区间' },
             h(Seg, {
@@ -1472,7 +1680,10 @@ window.__ModuleLoader__.load({
               onChange: setDays,
             })),
           h('span', { className: 'htx-meta' },
-            st.status ? `量能状态 · ${st.status}${st.vsMa5Pct != null ? `（较5日均额 ${pctStr(st.vsMa5Pct)}）` : ''}` : '量能状态 · -',
+            // 盘中：今日未收盘，不与全天口径比较，改看「今日累计 vs 昨日同一时刻」；收盘后才是全天对比
+            st.intraday
+              ? `实时量能 · ${st.status || '-'}${st.sameTime ? `（截至 ${st.asOfText}，较昨日同期 ${pctStr(st.sameTime.diffPct)}${st.sameTime.stale ? '；分钟数据源暂未更新' : ''}）` : '（今日未收盘，昨日同期数据暂缺）'}`
+              : st.status ? `量能状态 · ${st.status}${st.vsMa5Pct != null ? `（较5日均额 ${pctStr(st.vsMa5Pct)}）` : ''}` : '量能状态 · -',
             data.updatedAt ? ` · ${new Date(data.updatedAt).toLocaleTimeString('zh-CN', { hour12: false })}` : '',
             data.error ? h('span', { className: 'htx-metaWarn', title: `刷新失败：${data.error}` }, ' · 刷新失败') : null),
           h(RefreshBtn, { busy: data.refreshing, onClick: () => data.reload(), label: '立即刷新量能数据' })),
@@ -1487,16 +1698,21 @@ window.__ModuleLoader__.load({
                 h('div', { style: { flex: 1 } },
                   h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
                     h('b', { style: { fontSize: 14 } }, sent.label),
-                    h('span', { className: 'htx-badge' + statusClass }, `量能${sent.zone.label}`)),
+                    h('span', {
+                      className: 'htx-badge' + statusClass,
+                      title: st.intraday ? '盘中：今日尚未收盘，档位按近 5 个已收盘交易日的日均成交额判定' : '',
+                    }, `量能${sent.zone.label}`)),
                   h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary)', marginTop: 2 } },
-                    `沪深京合计 ${yi(sent.latestAmount)} 亿 · 5日均 ${yi(sent.ma5Amount)} 亿（${pctStr(sent.vsMa5Pct)}）`))),
+                    st.intraday
+                      ? `今日截至 ${st.asOfText || '-'} ${yi(st.total)} 亿${st.sameTime ? ` · 较昨日同期 ${pctStr(st.sameTime.diffPct)}` : ''} · 近5日日均 ${yi(st.ma5)} 亿（定档依据）`
+                      : `沪深京合计 ${yi(sent.latestAmount)} 亿 · 5日均 ${yi(sent.ma5Amount)} 亿（${pctStr(sent.vsMa5Pct)}）`))),
               // 三档区条：谨慎区(0-1万) | 过渡区(1-1.5万) | 参与区(1.5万+)
               needlePct != null ? h('div', null,
                 h('div', { className: 'htx-sentZone' },
                   h('div', { className: 'htx-sentZoneSeg', style: { width: '20%', background: 'color-mix(in srgb, var(--dsw-alias-state-success-primary) 55%, transparent)' } }),
                   h('div', { className: 'htx-sentZoneSeg', style: { width: '30%', background: 'color-mix(in srgb, var(--dsw-alias-state-warn-primary) 55%, transparent)' } }),
                   h('div', { className: 'htx-sentZoneSeg', style: { width: '50%', background: 'color-mix(in srgb, var(--dsw-alias-state-error-primary) 45%, transparent)' } }),
-                  h('div', { className: 'htx-sentNeedle', style: { left: `calc(${needlePct.toFixed(1)}% - 1px)`, background: zoneColor } })),
+                  h('div', { className: 'htx-sentNeedle', style: { left: `calc(${needlePct.toFixed(1)}% - 1px)`, background: zoneColor }, title: st.intraday ? '盘中：指针位置为近 5 个已收盘交易日的日均成交额' : '' })),
                 h('div', { className: 'htx-sentScale' },
                   h('span', null, '8千'),
                   h('span', null, '1万亿 · 谨慎区线'),
@@ -1517,7 +1733,7 @@ window.__ModuleLoader__.load({
               h('div', { className: 'htx-sentHints' },
                 h('div', { style: { marginBottom: 2 } },
                   h('b', null, '看长做短，量能是唯一参考指标。'),
-                  '当前档位：',
+                  st.intraday ? '当前档位（按近 5 日日均）：' : '当前档位：',
                   h('b', { className: sent.zone.key === 'caution' ? 'htx-down' : sent.zone.key === 'active' ? 'htx-up' : '' },
                     sent.zone.label),
                   sent.zone.sustained ? '（持续）' : ''),
@@ -1538,12 +1754,16 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'htx-row', style: { margin: 0, gap: 8 } },
                   h('h3', { className: 'htx-cardTitle', style: { margin: 0 } }, 'A股量能趋势 · 沪深京合计成交额'),
                   h('span', { className: 'htx-badge' + statusClass, title: v.notes?.status || '' }, st.status || '-')),
-                h('span', { className: 'htx-meta', style: { marginLeft: 0 } }, `最新交易日 ${st.date || '-'}`)),
+                h('span', { className: 'htx-meta', style: { marginLeft: 0 } }, `最新交易日 ${st.date || '-'}${st.intraday ? ` · 盘中截至 ${st.asOfText || '-'}` : ''}`)),
 
               h('div', { className: 'htx-metrics', style: { gridTemplateColumns: 'repeat(auto-fill,minmax(112px,1fr))' } },
-                metric('最新合计（亿）', yi(st.total)),
-                metric('较前日（亿）', signed(st.delta), st.delta == null ? '' : st.delta > 0 ? 'htx-up' : st.delta < 0 ? 'htx-down' : ''),
-                metric('5日均额（亿）', yi(st.ma5)),
+                metric(st.intraday ? '今日累计（亿）' : '最新合计（亿）', yi(st.total)),
+                st.intraday
+                  // 盘中：今日未收盘，「较前日」没有意义，改看今日累计较昨日同一时刻的偏离
+                  ? metric('较昨日同期', pctStr(st.sameTime?.diffPct),
+                    st.sameTime?.diff == null ? '' : st.sameTime.diff > 0 ? 'htx-up' : st.sameTime.diff < 0 ? 'htx-down' : '')
+                  : metric('较前日（亿）', signed(st.delta), st.delta == null ? '' : st.delta > 0 ? 'htx-up' : st.delta < 0 ? 'htx-down' : ''),
+                metric(st.intraday ? '近5日日均（亿）' : '5日均额（亿）', yi(st.ma5)),
                 metric('区间均额（亿）', yi(st.rangeAvg)),
                 metric('区间最高（亿）', yi(st.rangeMax)),
                 metric('区间最低（亿）', yi(st.rangeMin)),
@@ -1557,7 +1777,7 @@ window.__ModuleLoader__.load({
               h(EnergyChart, { series }),
               h('p', { className: 'htx-chartNote' },
                 '柱=沪深京合计成交额（亿元），', h('b', null, '红'), '=上证收涨、', h('b', null, '绿'), '=上证收跌；折线=MA5（5 日移动均额）。',
-                '口径：沪市取上证指数成交额、深市取深证综指成交额、京市取北证50成分股成交额（北交所无全市场指数）；盘中最新一根为当日累计值。',
+                '口径：沪市取上证指数成交额、深市取深证综指成交额、京市取北证50成分股成交额（北交所无全市场指数）；盘中最新一根为当日至今的累计值（半透明虚线柱，不计入 MA5 与区间统计，全天对比收盘后才有意义）。',
                 '数据每 60 秒自动刷新，仅供参考，不构成投资建议。')),
 
             h('div', { className: 'htx-card', style: { paddingTop: 10 } },
@@ -3615,14 +3835,49 @@ POST /api
       "ma5": 18139.3, "rangeAvg": 16536, "rangeMax": 21353.2, "rangeMin": 14265.9,
       "pctSh": 0.32, "pctCyb": -0.27, "pctKc": 0.3,
       "vsMa5Pct": -17.6, "status": "缩量"
+      // 盘中（最新交易日未收盘）："delta"、"vsMa5Pct" 为 null，"status" 按今日累计较昨日同一时刻评估，
+      // 另有 "intraday": true, "asOfText": "10:30", "sameTime": { "asOfText", "latestCum", "prevDate", "prevCum", "diff", "diffPct", "status" }
     },
     "series": [
       { "date": "2026-11-09", "sh": 6825.3, "sz": 8000.8, "bj": 121.1,
         "total": 14947.2, "delta": -1770.7, "ma5": 18139.3,
         "pctSh": 0.32, "pctCyb": -0.27, "pctKc": 0.3 }
-      // …按日期升序，最后一条为最新交易日
+      // …按日期升序，最后一条为最新交易日；盘中该条带 "partial": true, "asOfText": "10:30"
     ],
     "notes": { "bj": "北证50成交额（京市口径）", "total": "沪市 + 深市 + 京市" },
+    "source": "eastmoney"
+  }
+}`,
+      },
+      {
+        op: 'energyIntraday', title: '市场分钟量能（近 5 个交易日累计成交额对比）',
+        params: [],
+        req: `GET /api?op=energyIntraday
+
+POST /api
+{"op":"energyIntraday","args":{}}`,
+        res: `{
+  "ok": true,
+  "value": {
+    "days": 5,
+    "latestDate": "2026-12-10",
+    "minutes": [570, 571,
+      // …交易分钟：09:30=570 起，跳过午休接 13:01=781，至 15:00=900，共 241 个
+    ],
+    "series": [
+      { "date": "2026-12-10", "isLatest": true, "total": 16787.8, "coveredTo": 240,
+        "cum": [88.9, 358.8,
+          // …当日开盘起截至该分钟的累计成交额（亿），与 minutes 等长
+        ] }
+      // …按日期升序，共 5 个交易日；最新交易日盘中 coveredTo 为当前分钟的下标
+    ],
+    "compare": {
+      "asOf": 900, "asOfText": "15:00",
+      "latestCum": 16787.8, "prevDate": "2026-12-09", "prevCum": 14313.5,
+      "diff": 2474.3, "diffPct": 17.29,
+      "prior": [ { "date": "2026-12-09", "cum": 14313.5 } ]
+    },
+    "notes": [],
     "source": "eastmoney"
   }
 }`,
@@ -4220,8 +4475,8 @@ curl -X POST http://127.0.0.1:8099/api \\
         prompts: ['筛选涨跌幅超 5% 且换手率超 3% 的股票', '找市盈率低于 20、市值 100 亿以上的票'],
       },
       {
-        tool: 'hitrading_market_energy', desc: '沪深京三市日成交额与量能状态（放量/缩量）',
-        prompts: ['今天市场是放量还是缩量？', '看看最近 40 个交易日沪深京成交额趋势'],
+        tool: 'hitrading_market_energy', desc: '沪深京三市日成交额与量能状态（盘中按昨日同期评估）',
+        prompts: ['今天市场是放量还是缩量？', '看看最近 40 个交易日沪深京成交额趋势', '今天到现在为止的成交额，比昨天同期多还是少？'],
       },
       {
         tool: 'hitrading_powerful', desc: '强势股：按交易日看当日涨幅>7%的股票（涨停/连板/行业）',
@@ -4403,7 +4658,7 @@ curl -X POST http://127.0.0.1:8099/api \\
       const code = (t) => h('pre', { className: 'htx-code' }, h('code', null, t));
       const tabs = [
         ['自选', '加自选、看实时行情表；点个股代码看 K线图 + 指标详情'],
-        ['量能', '沪深京三市日成交额趋势（柱 + MA5）：区间 20/40/60 日、量能状态、指数涨跌与明细表'],
+        ['量能', '分钟量能同期对比 + 沪深京三市日成交额趋势（柱 + MA5）：区间 20/40/60 日、实时量能与情绪仪表、指数涨跌与明细表'],
         ['强势股', '按交易日看当日涨幅 > 7% 的股票：左侧日期导航切换，含涨停连板、首封时间、行业与最新涨跌'],
         ['涨停板', '按连板梯队（首板/二板/三板…）列出当日涨停股：封单、炸板、封板时间、行业，左侧日期导航与涨停家数'],
         ['盘前竞价', '9:15–9:25 集合竞价：实时异动、四大指数竞价、11 档涨跌家数、竞价量/委比、自选竞价提示；9:25 自动定格快照，支持最近 10 个交易日复盘'],

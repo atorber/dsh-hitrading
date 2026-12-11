@@ -96,6 +96,21 @@ if (energy.status !== 200) {
   console.log(`  ✓ energy ok（${energy.body.value.series.length} 个交易日）`);
 }
 
+// 6b. 分钟量能：近 5 个交易日累计成交额（同样只校验结构）
+const energyIntraday = await get('/api?op=energyIntraday', 20000);
+if (energyIntraday.status !== 200) {
+  console.log(`  ·  energyIntraday 暂时不可用（HTTP ${energyIntraday.status}），跳过结构校验`);
+} else if (energyIntraday.body?.ok === false) {
+  console.log(`  ·  energyIntraday 返回错误（${energyIntraday.body.error}），跳过结构校验`);
+} else {
+  const ei = energyIntraday.body?.value;
+  if (!Array.isArray(ei?.series) || ei.series.length < 2) fail('energyIntraday 返回缺少 series 数组');
+  if (!Array.isArray(ei?.minutes) || ei.minutes.length !== 241) fail(`energyIntraday 交易分钟数异常（${ei?.minutes?.length}）`);
+  if (!ei.series.every((s) => Array.isArray(s.cum) && s.cum.length === ei.minutes.length)) fail('energyIntraday cum 与 minutes 长度不一致');
+  if (ei.series.some((s) => !(s.cum.every((v, i) => i === 0 || v >= s.cum[i - 1])))) fail('energyIntraday 累计值出现回落');
+  console.log(`  ✓ energyIntraday ok（${ei.series.length} 个交易日 × ${ei.minutes.length} 分钟）`);
+}
+
 // 7. 未知 op 必须报错而不是 200
 const bogus = await get('/api?op=__nope__');
 if (bogus.status === 200) fail('未知 op 返回了 200，应报错');

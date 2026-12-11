@@ -15,7 +15,7 @@
 | Tab | 能做什么 |
 |---|---|
 | 自选 | 加自选（可批量、带关注度+领域+多标签）、实时行情表、**关注度/领域/标签筛选**、点击个股看 **K线图 + 指标** 详情 |
-| 量能 | 沪深京成交额趋势、情绪仪表（三档操作参考：谨慎区/过渡区/参与区）、涨跌家数对比、涨停跌停统计、指数涨跌与明细表 |
+| 量能 | 分钟量能（近 5 个交易日累计成交额与历史同期对比）、沪深京成交额趋势、情绪仪表（三档操作参考：谨慎区/过渡区/参与区；盘中按近 5 日日均定档，实时量能看同期对比）、涨跌家数对比、涨停跌停统计、指数涨跌与明细表 |
 | 强势股 | 按交易日看当日涨幅 > 7% 的股票：左侧日期导航（最近 10 日）、涨停/连板、首封时间、行业、最新涨跌、一键加自选 |
 | 涨停板 | 按连板梯队（首板/二板/三板…）列出当日涨停股：左侧日期导航与涨停家数、封单/炸板/封板时间/行业、梯队筛选、一键加自选 |
 | 盘前竞价 | 9:15–9:25 集合竞价实时异动（抢筹/砸盘/竞价涨停跌停）、四大指数竞价、11 档涨跌家数分布、竞价量/委比、自选竞价提示；9:25 自动定格快照落库，最近 10 个交易日可复盘 |
@@ -40,7 +40,7 @@
 | `hitrading_kline` | 历史 K线（日/周/月/分钟，新浪） |
 | `hitrading_analysis` | 个股技术面（MA/MACD/RSI/KDJ）+ 基本面概览 |
 | `hitrading_screen` | 全市场排序 + 区间过滤选股（新浪） |
-| `hitrading_market_energy` | 沪深京三市日成交额 + 量能状态（东财） |
+| `hitrading_market_energy` | 沪深京三市日成交额 + 量能状态（盘中按昨日同期评估）；`intraday` 查近 5 个交易日分钟级累计成交额与历史同期对比（东财） |
 | `hitrading_powerful` | 强势股：按交易日查当日涨幅>7%（涨停/连板/行业，东财） |
 | `hitrading_limitup` | 涨停板：按连板梯队（首板/二板/三板…）查当日涨停股（封单/炸板/封板时间/行业，东财涨停看板） |
 | `hitrading_auction` | 盘前竞价：竞价异动（大幅高开/低开、竞价涨停/跌停）、四大指数竞价、涨跌家数分布、竞价量与委比（9:15–9:25 实时，9:25 定格快照，可查最近 10 个交易日） |
@@ -84,7 +84,7 @@
 - `GET /api?op=<op>&...`
 - `POST /api`，body `{ "op": "<op>", "args": {...} }`
 
-`op` 与 Agent 工具同名：`quote` / `kline` / `analysis` / `screen` / `market_energy` / `powerful` / `limitup` / `auction` / `watchlist.list|add|remove` / `portfolio.buy|sell|setCost|list|trades|daypnl|daypnlRecord|intraday|reset` / `news` / `backtest` / `alerts.list|create|delete` / `weibo`（列表），另有 `version`（包名/版本/仓库/文档地址）。
+`op` 与 Agent 工具同名：`quote` / `kline` / `analysis` / `screen` / `energy` / `energyIntraday` / `powerful` / `limitup` / `auction` / `watchlist.list|add|remove` / `portfolio.buy|sell|setCost|list|trades|daypnl|daypnlRecord|intraday|reset` / `news` / `backtest` / `alerts.list|create|delete` / `weibo`（列表），另有 `version`（包名/版本/仓库/文档地址）。
 
 ```python
 import requests

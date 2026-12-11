@@ -86,16 +86,26 @@ function renderEnergy(v) {
   const st = v.stats || {};
   const f = (n) => (n == null ? '-' : n);
   const pct = (n) => (n == null ? '-' : `${n}%`);
-  const lines = [
-    `## 市场量能（最近 ${v.days} 个交易日）`,
-    `最新交易日 ${f(st.date)}：沪深京合计 ${f(st.total)} 亿（较前日 ${f(st.delta)} 亿），5 日均额 ${f(st.ma5)} 亿，量能状态「${f(st.status)}」（较 5 日均额 ${f(st.vsMa5Pct)}%）。`,
-    `区间均额 ${f(st.rangeAvg)} 亿，最高 ${f(st.rangeMax)} 亿，最低 ${f(st.rangeMin)} 亿。`,
-    `当日指数：上证 ${st.pctSh == null ? '-' : st.pctSh + '%'}，创业板 ${st.pctCyb == null ? '-' : st.pctCyb + '%'}，科创50 ${st.pctKc == null ? '-' : st.pctKc + '%'}。`,
-  ];
+  const spct = (n) => (n == null ? '-' : `${n > 0 ? '+' : ''}${n}%`);
+  const lines = [`## 市场量能（最近 ${v.days} 个交易日${st.intraday ? '，盘中' : ''}）`];
+  if (st.intraday) {
+    // 盘中：今日尚未收盘，合计只是截至当前时刻的累计值，不做全天对比；实时量能看「今日累计 vs 昨日同一时刻」
+    const sm = st.sameTime;
+    lines.push(sm
+      ? `最新交易日 ${f(st.date)}（盘中，截至 ${sm.asOfText}）：沪深两市累计成交 ${f(sm.latestCum)} 亿（不含京市，约占全市场 1%），昨日（${f(sm.prevDate)}）同期 ${f(sm.prevCum)} 亿，较昨日同期 ${sm.diff > 0 ? '+' : ''}${f(sm.diff)} 亿（${spct(sm.diffPct)}），实时量能「${f(sm.status)}」。${sm.stale ? '（分钟数据源暂未更新，同期数据为最近一次成功获取的结果）' : ''}`
+      : `最新交易日 ${f(st.date)}（盘中）：沪深京累计成交 ${f(st.total)} 亿；今日尚未收盘，暂不做全天对比（同期数据暂缺）。`);
+    lines.push(`近 5 日日均额 ${f(st.ma5)} 亿，区间均额 ${f(st.rangeAvg)} 亿，最高 ${f(st.rangeMax)} 亿，最低 ${f(st.rangeMin)} 亿（均不含今日）。`);
+    if (v.sentiment) lines.push(`量能档位「${v.sentiment.zone.label}」按近 5 日日均额定，情绪分 ${v.sentiment.score}（${v.sentiment.label}）。`);
+  } else {
+    lines.push(
+      `最新交易日 ${f(st.date)}：沪深京合计 ${f(st.total)} 亿（较前日 ${f(st.delta)} 亿），5 日均额 ${f(st.ma5)} 亿，量能状态「${f(st.status)}」（较 5 日均额 ${f(st.vsMa5Pct)}%）。`,
+      `区间均额 ${f(st.rangeAvg)} 亿，最高 ${f(st.rangeMax)} 亿，最低 ${f(st.rangeMin)} 亿。`);
+  }
+  lines.push(`当日指数：上证 ${st.pctSh == null ? '-' : st.pctSh + '%'}，创业板 ${st.pctCyb == null ? '-' : st.pctCyb + '%'}，科创50 ${st.pctKc == null ? '-' : st.pctKc + '%'}。`);
   const rows = [...(v.series || [])].reverse().slice(0, 20);
   if (rows.length) {
     lines.push(toTable(rows, [
-      { label: '日期', render: (r) => r.date },
+      { label: '日期', render: (r) => (r.partial ? `${r.date}（盘中）` : r.date) },
       { label: '沪市(亿)', render: (r) => r.sh }, { label: '深市(亿)', render: (r) => r.sz },
       { label: '京市(亿)', render: (r) => r.bj }, { label: '合计(亿)', render: (r) => r.total },
       { label: '较前日(亿)', render: (r) => r.delta },
@@ -103,7 +113,48 @@ function renderEnergy(v) {
       { label: '科创50涨跌', render: (r) => pct(r.pctKc) },
     ]));
   }
+  if (st.intraday) lines.push('盘中说明：今日尚未收盘，合计为截至当前时刻的累计值；较前日、5 日均额对比与全天量能状态在收盘后给出。');
   lines.push('口径：沪市=上证指数成交额，深市=深证综指成交额，京市=北证50成分股成交额（北交所无全市场指数）。以上为市场数据，不构成投资建议。');
+  return lines.join('\n');
+}
+
+/** 分钟量能文本：近 5 个交易日「开盘起累计成交额」采样表 + 最新交易日与历史同期的对比。 */
+function renderEnergyIntraday(v) {
+  if (v.error) return `HiTrading 分钟量能查询失败：${v.error}`;
+  const f = (n) => (n == null ? '-' : n);
+  const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  const series = v.series || [];
+  const latest = series[series.length - 1] || {};
+  const cmp = v.compare;
+  const minutes = v.minutes || [];
+  const lines = [`## 市场分钟量能（近 ${v.days} 个交易日累计成交额对比）`];
+  if (v.stale) lines.push('注意：分钟数据源暂时取不到最新数据，以下为最近一次成功获取的结果。');
+  if (cmp) {
+    const pct = cmp.diffPct == null ? '-' : `${cmp.diffPct > 0 ? '+' : ''}${cmp.diffPct}%`;
+    lines.push(`最新交易日 ${f(latest.date)} 截至 ${cmp.asOfText}：沪深两市累计成交 ${f(cmp.latestCum)} 亿（不含京市），昨日（${f(cmp.prevDate)}）同期 ${f(cmp.prevCum)} 亿，较昨日同期 ${cmp.diff > 0 ? '+' : ''}${f(cmp.diff)} 亿（${pct}），评估「${f(cmp.status)}」。`);
+  }
+  const partial = latest.coveredTo < minutes.length - 1;
+  lines.push(`全天合计（亿）：${series.map((s) => `${s.date.slice(5)} ${f(s.total)}${s.isLatest && partial ? `（截至 ${cmp?.asOfText || '-'}）` : ''}`).join(' / ')}`);
+  // 每半小时一个采样时刻；最新交易日盘中另加其截至时刻
+  const idx = new Map(minutes.map((m, i) => [m, i]));
+  const marks = [...new Set([600, 630, 660, 690, 810, 840, 870, 900, ...(cmp ? [cmp.asOf] : [])])]
+    .filter((m) => idx.has(m)).sort((a, b) => a - b);
+  const rows = marks.map((m) => {
+    const row = { time: hhmm(m) };
+    for (const s of series) {
+      const i = idx.get(m);
+      row[s.date] = i == null || i > s.coveredTo ? null : s.cum[i];
+    }
+    return row;
+  });
+  if (rows.length) {
+    lines.push(toTable(rows, [
+      { label: '时刻', render: (r) => r.time },
+      ...series.map((s) => ({ label: s.date.slice(5), render: (r) => f(r[s.date]) })),
+    ]));
+  }
+  lines.push('表中为各交易日开盘起截至该时刻的累计成交额（亿，沪深两市合计、不含京市——腾讯分时不提供北证50 分钟成交额，京市约占全市场 1%）。口径：沪市=上证指数成交额，深市=深证综指成交额。以上为市场数据，不构成投资建议。');
+  if (v.notes?.length) lines.push(`提示：${v.notes.join('；')}。`);
   return lines.join('\n');
 }
 
@@ -538,6 +589,7 @@ export function apply(ctx) {
     daily: store.table('daily'),         // 模拟仓每日盈亏记录（按北京时间日期，收盘后自动+手动）
     intraday: store.table('intraday'),   // 模拟仓盘中每分钟盈亏采样（key=日期:hhmm，9:25–15:00）
     sync: store.table('sync'),           // S3 数据同步配置与状态（key=config/last-push/last-pull）
+    kbars: store.table('kbars'),         // 日K收盘价的当天缓存（T-n 涨跌幅用，减少对数据源的重复请求）
   };
 
   // 微博「提取股票」：用会话默认模型解析微博正文里的 A股标的
@@ -886,12 +938,13 @@ export function apply(ctx) {
   // 5) 市场量能
   ctx.tools.register(defineTool({
     name: 'hitrading_market_energy',
-    description: '查询沪深京三市日成交额（亿元）与主要指数当日涨跌幅：返回最近 20/40/60 个交易日的成交额序列、5 日均额、区间最高/最低、量能状态（放量/平量/缩量）。',
+    description: '查询沪深京三市成交额（亿元）。默认（日级）：最近 20/40/60 个交易日的成交额序列、5 日均额、区间最高/最低、量能状态（放量/平量/缩量）与主要指数当日涨跌幅；传 intraday=true（分钟级）：近 5 个交易日每日开盘起截至每一分钟的累计成交额（沪深两市口径、不含京市，约占全市场 1%），并给出最新交易日截至当前分钟与昨日同一时刻的对比（判断当前量能相对昨日同期是放量还是缩量）。盘中（最新交易日未收盘）日级结果不做全天对比：量能状态按「今日累计成交额 ÷ 昨日同一时刻的累计成交额」（沪深两市口径）判定，5 日均额、区间统计与量能档位只按已收盘交易日计算；收盘后恢复全天口径。',
     parameters: {
-      days: { type: 'integer', enum: [20, 40, 60], description: '统计区间交易日数：20（默认）/40/60' },
+      days: { type: 'integer', enum: [20, 40, 60], description: '日级查询的统计区间交易日数：20（默认）/40/60；intraday=true 时忽略' },
+      intraday: { type: 'boolean', description: 'true=分钟级：近 5 个交易日累计成交额的历史同期对比；默认 false=日级量能' },
     },
-    output: { schema: { type: 'json' }, render: (_a, v) => [{ type: 'text', text: renderEnergy(v) }] },
-    execute: (args) => runOp('energy', args, tables),
+    output: { schema: { type: 'json' }, render: (_a, v) => [{ type: 'text', text: v?.minutes ? renderEnergyIntraday(v) : renderEnergy(v) }] },
+    execute: (args) => runOp(args.intraday ? 'energyIntraday' : 'energy', args, tables),
     presentCall: () => ({ card: 'generic', title: '市场量能' }),
   }));
 

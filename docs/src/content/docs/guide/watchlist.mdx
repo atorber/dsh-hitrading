@@ -43,5 +43,5 @@ import Shot from '../../../components/Shot.astro';
 点代码打开详情卡：现价、市盈率、市净率、市值 + MA5/MA10/MA20/MA60、MACD、RSI14、KDJ，并附 **60 根日K蜡烛图**。
 
 :::note[数据口径]
-行情来自腾讯 `qt.gtimg.cn`（GBK 解码），新浪 `quotes.sina.cn` 兜底；T-n 用新浪日K前复权收盘计算，日内缓存 5 分钟。
+行情来自腾讯 `qt.gtimg.cn`（GBK 解码），新浪 `hq.sinajs.cn` 兜底，按个股缓存（盘中 8 秒、收盘后 5 分钟）；T-n 用新浪日 K 前复权收盘计算，收盘价当天不会变化，因此每只股票当天只取一次并保存在本地库（`kbars` 表），重启后也不必重取。
 :::
