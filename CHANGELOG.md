@@ -19,6 +19,8 @@ git push origin main --follow-tags
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-16
+
 - 模拟仓盘中盈亏趋势图新增**持仓个股当日盈亏曲线**：每分钟采样点记录逐持仓个股的当日盈亏 `stocks[{symbol,name,dayPnl,closed?}]`（口径与持仓表一致，当日清仓的墓碑行标注“已清仓”并保留）；趋势图按个股配色叠加实线，图例显示最新值并可点击显示/隐藏，悬停气泡列出对应分钟各持仓个股当日盈亏，左轴自动适配可见个股曲线；旧采样点没有个股明细，个股曲线从新采样点开始显示。
 - **修复自选股行情不显示**：自选上千只时腾讯批量接口把全部代码拼进一个 URL，超长返回 HTTP 414 导致整批行情为空；改为按每批 80 只拆分并发请求，腾讯缺失的代码用新浪分批补齐，成功批次立即写入缓存，仅对确认无行情的代码写入短期负缓存。
 
@@ -177,7 +179,8 @@ git push origin main --follow-tags
 
 首个公开版本：11 个 Agent 工具 + 11-Tab 控制台 + 独立本地 HTTP 服务（默认 8099），SQLite 持久化自选/持仓/预警，纯分析不下单。
 
-[Unreleased]: https://github.com/atorber/dsh-hitrading/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/atorber/dsh-hitrading/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/atorber/dsh-hitrading/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/atorber/dsh-hitrading/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/atorber/dsh-hitrading/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/atorber/dsh-hitrading/compare/v1.5.0...v1.6.0
