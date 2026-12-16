@@ -1296,10 +1296,41 @@ window.__ModuleLoader__.load({
     // 指数水位曲线顺序与配色（与图例一致）：账户水位用主蓝，三条指数用区分度较高的暖/冷色（避开均值线 #b8860b）
     const INDEX_WATER_ORDER = ['hs300', 'kcb50', 'cybz'];
     const INDEX_WATER_COLORS = { hs300: '#e76f51', kcb50: '#8e44ad', cybz: '#0891b2' };
+    // 个股当日盈亏曲线配色（按首次出现顺序分配，避开账户主蓝/均值金与指数水位色）
+    const STOCK_LINE_COLORS = ['#10b981', '#d946ef', '#f59e0b', '#6366f1', '#ec4899', '#65a30d', '#0ea5e9', '#f97316', '#a855f7', '#14b8a6', '#e11d48', '#64748b'];
     function PnlChart({ points, max, min, indexWaters, height = 200 }) {
       const [hov, setHov] = useState(null); // 悬停命中的采样点（最近邻）
+      const [hiddenStocks, setHiddenStocks] = useState(() => new Set()); // 图例点击隐藏的个股 symbol
       if (!points || points.length < 2) return null;
-      const W = 780, H = height;
+      // 持仓个股当日盈亏序列：采样点 stocks[{symbol,name,dayPnl,closed?}] 按 symbol 串成时间序列。
+      // 旧采样点没有个股明细，曲线从首次带明细的采样点开始；配色按首次出现顺序固定。
+      const stockSeries = [];
+      {
+        const bySym = new Map();
+        for (const p of points) {
+          for (const s of (Array.isArray(p.stocks) ? p.stocks : [])) {
+            if (!s || s.symbol == null || s.dayPnl == null) continue;
+            let st = bySym.get(s.symbol);
+            if (!st) {
+              st = { symbol: s.symbol, name: s.name || s.symbol, color: STOCK_LINE_COLORS[stockSeries.length % STOCK_LINE_COLORS.length], values: [], closed: false };
+              bySym.set(s.symbol, st);
+              stockSeries.push(st);
+            }
+            if (s.name) st.name = s.name;
+            st.values.push([p.minutes, s.dayPnl]);
+            st.closed = !!s.closed;
+          }
+        }
+      }
+      const visibleStocks = stockSeries.filter((s) => !hiddenStocks.has(s.symbol));
+      const toggleStock = (symbol) => setHiddenStocks((prev) => {
+        const next = new Set(prev);
+        if (next.has(symbol)) next.delete(symbol); else next.add(symbol);
+        return next;
+      });
+      const W = 780;
+      // 有持仓个股曲线时适当加高图表，确保悬停气泡能容纳「账户 + 全部个股 + 指数」所有行
+      const H = Math.max(height, stockSeries.length ? Math.min(420, 164 + stockSeries.length * 13) : height);
       const padL = 60, padR = 14, padT = 16, padB = 24;
       // 按固定顺序筛出含有效分时序列的指数；右侧为指数水位预留 34px 的 0~100% 刻度轴，无指数数据时不留白
       const idxEntries = indexWaters
@@ -1316,18 +1347,27 @@ window.__ModuleLoader__.load({
       const cm = (m) => (m <= 690 ? m : m < 780 ? 690 : m - 90);
       const vals = points.map((p) => p.totalDayPnl).filter((v) => v != null);
       if (!vals.length) return null;
-      let lo = Math.min(...vals), hi = Math.max(...vals);
-      if (max?.totalDayPnl != null) hi = Math.max(hi, max.totalDayPnl);
-      if (min?.totalDayPnl != null) lo = Math.min(lo, min.totalDayPnl);
+      // 账户当日盈亏原始范围（也用于指数水位 0~100% 的纵向映射，不随个股曲线扩轴改变）
+      let acctLo = Math.min(...vals), acctHi = Math.max(...vals);
+      if (max?.totalDayPnl != null) acctHi = Math.max(acctHi, max.totalDayPnl);
+      if (min?.totalDayPnl != null) acctLo = Math.min(acctLo, min.totalDayPnl);
+      if (acctLo === acctHi) { acctLo -= 1; acctHi += 1; }
+      // 左轴范围纳入当前可见的个股当日盈亏曲线，避免个别股票波动大于账户合计时被裁掉
+      let lo = acctLo, hi = acctHi;
+      for (const s of visibleStocks) {
+        for (const [, v] of s.values) {
+          if (v < lo) lo = v;
+          if (v > hi) hi = v;
+        }
+      }
       if (lo === hi) { lo -= 1; hi += 1; }
-      const lo0 = lo, hi0 = hi;
       const span = hi - lo;
       lo -= span * 0.12; hi += span * 0.12;
       const x = (m) => padL + ((cm(m) - T0) / (T1 - T0)) * (plotR - padL);
       const y = (v) => padT + (1 - (v - lo) / (hi - lo)) * (H - padT - padB);
-      // 指数水位 0~100% 映射到账户日内最低~最高（y(lo0)~y(hi0)），避开上下 12% 留白造成的视觉偏移
+      // 指数水位 0~100% 映射到账户日内最低~最高，避开上下 12% 留白造成的视觉偏移
       //（命名 yWater：避免遮蔽外层「亿」格式化函数 yi）
-      const yLo = y(lo0), yHi = y(hi0);
+      const yLo = y(acctLo), yHi = y(acctHi);
       const yWater = (w) => yLo - (w / 100) * (yLo - yHi);
       const zero = Math.min(Math.max(y(0), padT), H - padB);
       // 纵轴 4 条网格：lo..hi 等分
@@ -1342,6 +1382,13 @@ window.__ModuleLoader__.load({
         const d = r.series.map((pt, i) => `${i ? 'L' : 'M'}${x(pt.m).toFixed(1)},${yWater(pt.w).toFixed(1)}`).join(' ');
         return { key, color: INDEX_WATER_COLORS[key] || '#888', d };
       });
+      // 个股当日盈亏曲线（左轴金额，与账户线同单位）
+      const stockPaths = visibleStocks.filter((s) => s.values.length).map((s) => ({
+        key: s.symbol,
+        color: s.color,
+        last: s.values[s.values.length - 1],
+        d: s.values.map(([m, v], i) => `${i ? 'L' : 'M'}${x(m).toFixed(1)},${y(v).toFixed(1)}`).join(' '),
+      }));
       // 右轴标题：水位
       const idxAxisTitle = !hasIdx ? null : h('text', { x: plotR + 4, y: padT - 4, fontSize: 9, fill: 'var(--dsw-alias-label-tertiary)' }, '水位');
       // 午休已压缩，折线/面积全程连续
@@ -1403,6 +1450,18 @@ window.__ModuleLoader__.load({
         }
         if (hov.totalAssets != null) lines.push({ tx: `总资产 ${fmt(hov.totalAssets)}` });
         lines.push({ tx: `账户水位 ${wl}%`, color: waterCls(wl) });
+        // 持仓个股当日盈亏（与持仓表同口径；仅显示当前图例可见的个股）
+        const hovStocks = new Map();
+        for (const s of (Array.isArray(hov.stocks) ? hov.stocks : [])) {
+          if (s && s.symbol != null && s.dayPnl != null) hovStocks.set(s.symbol, s);
+        }
+        const stockRows = visibleStocks.filter((s) => hovStocks.has(s.symbol)).map((s) => [s, hovStocks.get(s.symbol)]);
+        const shownStockRows = stockRows.slice(0, 20);
+        for (const [s, r] of shownStockRows) {
+          const v = r.dayPnl;
+          lines.push({ tx: `${s.name} ${v >= 0 ? '+' : ''}${fmt(v)}${r.closed ? '（已清仓）' : ''}`, color: s.color });
+        }
+        if (stockRows.length > shownStockRows.length) lines.push({ tx: `…另有 ${stockRows.length - shownStockRows.length} 只（见图例）` });
         // 指数水位对照：从各指数同口径 series 中取截至 hov.minutes 的最后一点及相对账户水位差值
         if (hasIdx) {
           for (const [key, r] of idxEntries) {
@@ -1416,16 +1475,36 @@ window.__ModuleLoader__.load({
             lines.push({ tx: `${r.name} ${picked.w}% (${diffTxt})`, color: INDEX_WATER_COLORS[key] || '#888' });
           }
         }
-        const bw = hasIdx ? 136 : 114, bh = 14 + lines.length * 13;
+        // 气泡宽度按最长一行文本估算（中文字符约 10.5px、西文数字约 6.2px），上限 260px
+        const textW = (s) => [...String(s)].reduce((n, ch) => n + (ch.charCodeAt(0) > 255 ? 10.5 : 6.2), 0);
+        const bw = Math.max(hasIdx ? 136 : 114, Math.min(260, Math.max(...lines.map((ln) => textW(ln.tx) + 20))));
+        const bh = 14 + lines.length * 13;
         const bx = hx + 12 + bw > plotR ? hx - 12 - bw : hx + 12;
-        const by = Math.min(Math.max(hy - bh / 2, 2), H - padB - bh);
+        const by = Math.min(Math.max(hy - bh / 2, 2), Math.max(2, H - padB - bh));
         return h('g', { className: 'htx-pnlTip' },
           h('line', { x1: hx, y1: padT, x2: hx, y2: H - padB, stroke: 'var(--dsw-alias-border-l2, #bbb)', strokeWidth: 1, strokeDasharray: '3 3' }),
           h('circle', { cx: hx, cy: hy, r: 4.5, fill: '#2f6fed', stroke: 'var(--dsw-alias-bg-card, #fff)', strokeWidth: 1.5 }),
+          h('g', null, shownStockRows.map(([s, r]) => h('circle', { key: s.symbol, cx: hx, cy: y(r.dayPnl), r: 2.5, fill: s.color, stroke: 'var(--dsw-alias-bg-card, #fff)', strokeWidth: 0.8 }))),
           h('rect', { x: bx, y: by, width: bw, height: bh, rx: 4, fill: 'var(--dsw-alias-bg-card, #fff)', stroke: 'var(--dsw-alias-border-l2, #ddd)', strokeWidth: 1, opacity: 0.96 }),
           lines.map((ln, i) => h('text', { key: i, x: bx + 9, y: by + 16 + i * 13, fontSize: 10.5, fill: ln.color || 'var(--dsw-alias-label-secondary, #555)', fontWeight: ln.bold ? 600 : 400, style: { fontVariantNumeric: 'tabular-nums' } }, ln.tx)));
       })();
-      return h('svg', { viewBox: `0 0 ${W} ${H}`, style: { width: '100%', height: 'auto', display: 'block' }, role: 'img', 'aria-label': '当日盈亏分时趋势图' },
+      // 个股图例：色点 + 名称 + 最新当日盈亏（已清仓标注），点击切换曲线显隐
+      const stockLegend = !stockSeries.length ? null : h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 10px', margin: '2px 0 6px', fontSize: 11 } },
+        stockSeries.map((s) => {
+          const hidden = hiddenStocks.has(s.symbol);
+          const latest = s.values.length ? s.values[s.values.length - 1][1] : null;
+          const tone = latest == null ? undefined : latest >= 0 ? '#e63946' : '#2a9d8f';
+          return h('button', { key: s.symbol, type: 'button', 'aria-pressed': !hidden, title: `点击${hidden ? '显示' : '隐藏'} ${s.name}（${s.symbol}）当日盈亏曲线`, onClick: () => toggleStock(s.symbol), style: { display: 'inline-flex', alignItems: 'center', gap: 4, border: '1px solid var(--dsw-alias-border-l3)', borderRadius: 10, padding: '2px 8px', background: 'transparent', color: 'var(--dsw-alias-label-secondary)', font: 'inherit', fontSize: 11, lineHeight: '16px', cursor: 'pointer', opacity: hidden ? 0.45 : 1 } },
+            h('span', { style: { width: 8, height: 8, borderRadius: 4, background: s.color, display: 'inline-block' } }),
+            `${s.name} `,
+            h('span', { style: { fontVariantNumeric: 'tabular-nums', fontWeight: 600, color: hidden ? undefined : tone } }, latest == null ? '-' : `${latest >= 0 ? '+' : ''}${fmt(latest)}`),
+            s.closed && h('span', { style: { color: 'var(--dsw-alias-label-tertiary)' } }, '已清仓'));
+        }),
+        h('span', { style: { color: 'var(--dsw-alias-label-tertiary)' } }, '点击图例显示/隐藏 · 个股与账户共用左轴（元）'),
+        points.some((p) => !Array.isArray(p.stocks)) && h('span', { style: { color: 'var(--dsw-alias-label-tertiary)' } }, '旧采样无个股明细，个股曲线从新采样开始'));
+      return h('div', null,
+        stockLegend,
+        h('svg', { viewBox: `0 0 ${W} ${H}`, style: { width: '100%', height: 'auto', display: 'block' }, role: 'img', 'aria-label': '当日盈亏分时趋势图' },
         h('g', null, grid),
         // 0 轴加粗已在 grid 内（t≈0 时 strokeDasharray 0）；压缩轴下 11:30 与 13:00 重合于同一格，无空白区，无需分隔线
         h('path', { d: area, fill: 'var(--dsw-alias-state-success-primary, #2a9d8f)', opacity: 0.08 }),
@@ -1434,13 +1513,15 @@ window.__ModuleLoader__.load({
         idxAxis,
         idxAxisTitle,
         idxPaths.map((p) => h('path', { key: p.key, d: p.d, fill: 'none', stroke: p.color, strokeWidth: 1, strokeDasharray: '2 2', strokeLinejoin: 'round', opacity: 0.65 })),
+        stockPaths.map((p) => h('path', { key: `s-${p.key}`, d: p.d, fill: 'none', stroke: p.color, strokeWidth: 1.3, strokeLinejoin: 'round', opacity: 0.9 })),
+        stockPaths.map((p) => h('circle', { key: `sl-${p.key}`, cx: x(p.last[0]), cy: y(p.last[1]), r: 2.5, fill: p.color })),
         // 最新点空心圆
         (() => { const p = points[points.length - 1]; return h('circle', { cx: x(p.minutes), cy: y(p.totalDayPnl), r: 3, fill: '#2f6fed' }, h('title', null, `${p.t}：${p.totalDayPnl >= 0 ? '+' : ''}${fmt(p.totalDayPnl)}`)); })(),
         h('g', null, marker(max, 'max', '#e63946', '最高'), marker(min, 'min', '#2a9d8f', '最低')),
         avgNow != null && h('text', { x: plotR - 4, y: y(avgNow) - 4, textAnchor: 'end', fontSize: 9.5, fontWeight: 600, fill: '#b8860b', style: { fontVariantNumeric: 'tabular-nums' } }, `均值 ${avgNow >= 0 ? '+' : ''}${yi(avgNow, 0)}`),
         h('g', null, xt.map(([m, lb]) => h('text', { key: lb, x: Math.min(x(m), plotR - 12), y: H - 7, textAnchor: 'middle', fontSize: 9.5, fill: 'var(--dsw-alias-label-tertiary)' }, lb))),
         tip,
-        h('rect', { x: padL, y: padT, width: plotR - padL, height: H - padT - padB, fill: 'transparent', style: { cursor: 'crosshair' }, onMouseMove: onMove, onMouseLeave: () => setHov(null) }));
+        h('rect', { x: padL, y: padT, width: plotR - padL, height: H - padT - padB, fill: 'transparent', style: { cursor: 'crosshair' }, onMouseMove: onMove, onMouseLeave: () => setHov(null) })));
     }
     const pctStr = (v) => (v == null ? '-' : `${v > 0 ? '+' : ''}${v}%`);
 
@@ -2968,7 +3049,7 @@ window.__ModuleLoader__.load({
                       relTag(rel));
                   }));
               })(),
-              h('span', { className: 'htx-meta' }, `${pts.length} 个采样点 · 9:25 起每分钟自动落盘 · 橙色虚线=当日均值${Object.values(iv.indexWaters || {}).some((r) => Array.isArray(r?.series) && r.series.length >= 2) ? ' · 彩色点线=指数水位' : ''} · 悬停查看分钟数值${intraday.refreshing ? ' · 刷新中…' : ''}`)),
+              h('span', { className: 'htx-meta' }, `${pts.length} 个采样点 · 9:25 起每分钟自动落盘 · 橙色虚线=当日均值${Object.values(iv.indexWaters || {}).some((r) => Array.isArray(r?.series) && r.series.length >= 2) ? ' · 彩色点线=指数水位' : ''}${pts.some((p) => Array.isArray(p.stocks) && p.stocks.length) ? ' · 彩色实线=持仓个股当日盈亏（点击图例显示/隐藏）' : ''} · 悬停查看分钟数值${intraday.refreshing ? ' · 刷新中…' : ''}`)),
             h(PnlChart, { points: pts, max: iv.max, min: iv.min, indexWaters: iv.indexWaters }),
             h('p', { className: 'htx-meta', style: { marginTop: 4 } },
               `最高 ${iv.max ? `${iv.max.t} ${iv.max.totalDayPnl >= 0 ? '+' : ''}${fmt(iv.max.totalDayPnl)}` : '-'} · 最低 ${iv.min ? `${iv.min.t} ${iv.min.totalDayPnl >= 0 ? '+' : ''}${fmt(iv.min.totalDayPnl)}` : '-'}${iv.range != null ? ` · 日内振幅 ${fmt(iv.range)}` : ''}${iv.close ? ` · 收盘记录 ${iv.close.totalDayPnl >= 0 ? '+' : ''}${fmt(iv.close.totalDayPnl)}` : ''}${intraday.error ? ` · 采样查询失败：${intraday.error}` : ''}`));
@@ -4313,7 +4394,7 @@ POST /api
 
 // portfolio.intraday（盘中每分钟盈亏采样，9:25–15:00）
 { "ok": true, "value": { "date": "2026-11-30", "today": "2026-11-30",
-  "items": [ { "date":"2026-11-30", "t":"09:25", "minutes":565, "totalDayPnl":-1200, "totalAssets":1477182, "cash":92539, "positions":3, "ts":"..." },
+  "items": [ { "date":"2026-11-30", "t":"09:25", "minutes":565, "totalDayPnl":-1200, "totalAssets":1477182, "cash":92539, "positions":3, "stocks":[{"symbol":"600519","name":"贵州茅台","dayPnl":-900},{"symbol":"300750","name":"宁德时代","dayPnl":-300,"closed":true}], "ts":"..." },
              { "date":"2026-11-30", "t":"09:26", "minutes":566, "totalDayPnl":-980,  "...":"..." } ],
   "max": { "t":"10:15", "totalDayPnl": 8200, "minutes": 675 },
   "min": { "t":"09:41", "totalDayPnl": -5600, "minutes": 581 },
@@ -4349,7 +4430,9 @@ POST /api
 // 盘中盈亏（portfolio.intraday）：交易日 9:25–15:00 每分钟自动采样一个点（key=日期:hh:mm），
 // 含账户当日盈亏水位 water（0~100%）、waterReliable、drawdown（峰值回撤）及同口径指数对照 indexWaters
 // （hs300 沪深300 / kcb50 科创50 / cybz 创业板指，均按截至最后采样时刻的日内高低区间计算并附带 series 分时水位）；
-// 前端趋势图标注当日最高/最低采样点并叠加指数水位对比；横轴压缩午休（11:30 与 13:00 同格），交易时段每分钟采样。`,
+// 每个采样点另带 stocks[{symbol,name,dayPnl,closed?}]：逐持仓个股当日盈亏（与 portfolio.list 的 items 同口径，
+// 含当日清仓墓碑行 closed=true，其 dayPnl 仍计入 totalDayPnl；旧采样点无此字段）；
+// 前端趋势图标注当日最高/最低采样点、叠加指数水位对比与个股曲线（图例点击显示/隐藏、悬停查看分钟数值）；横轴压缩午休（11:30 与 13:00 同格），交易时段每分钟采样。`,
       },
       {
         op: 'alerts.list / create / delete', title: '预警 查 / 建 / 删',

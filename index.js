@@ -424,10 +424,15 @@ function renderIntraday(v) {
     return `水位：${v.water}%${v.waterReliable === false ? '（早段参考性有限）' : ''}${v.drawdown > 0 ? `，回撤 ${Math.round(v.drawdown)}` : ''}${cmp ? `；对照 ${cmp}` : ''}。`;
   })();
   const lines = items.slice(-12).map((p) => `${p.t} ${sign(p.totalDayPnl)}（总资产 ${p.totalAssets ?? '-'}）`);
+  const lastStocks = Array.isArray(last.stocks) ? last.stocks : [];
+  const stockLine = lastStocks.length
+    ? `个股当日盈亏（最新）：${lastStocks.map((s) => `${s.name}${s.closed ? '（已清仓）' : ''} ${sign(s.dayPnl)}`).join(' / ')}。`
+    : '';
   return [
     head,
     `最新：${last.t} ${sign(last.totalDayPnl)}；当日最高 ${v.max ? `${v.max.t} ${sign(v.max.totalDayPnl)}` : '-'}，最低 ${v.min ? `${v.min.t} ${sign(v.min.totalDayPnl)}` : '-'}${v.close ? `；收盘记录 ${sign(v.close.totalDayPnl)}` : ''}。`,
     waterLine,
+    stockLine,
     '最近采样点：',
     lines.join('\n'),
     items.length > 12 ? `（仅显示最近 12 个点，共 ${items.length} 个）` : '',
