@@ -19,6 +19,9 @@ git push origin main --follow-tags
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-28
+
+- **兼容 DSH 0.4.0**：Timer 服务迁移到 `std:timer`，插件 `inject` 改为 `std:timer`，4 处定时器调用改用 `ctx.std.timer.interval`，修复升级 DSH 0.4.0-rc.1 后插件启动失败的问题。
 - **模拟仓每日盈亏记录新增「日内最高 / 日内最低」**：
   - 后端（`lib/ops.js`）：每日记录新增 `maxDayPnl/maxDayPnlAt/minDayPnl/minDayPnlAt`，取自当日 9:25–15:00 盘中 `intraday` 采样点的 `totalDayPnl` 极值及出现时间（记录时并入当前时点值）；`portfolio.daypnl` 对没有这些字段的旧记录从该日采样点只读补齐（不改写已有记录）。
   - 控制台（`client.js`）：「每日盈亏」明细表新增「日内最高」「日内最低」两列（金额与出现时间上下分行展示）；Agent 文本（`index.js` `renderDayRecord` / `renderDayPnlList`）同步展示并补充口径说明。
@@ -184,7 +187,8 @@ git push origin main --follow-tags
 
 首个公开版本：11 个 Agent 工具 + 11-Tab 控制台 + 独立本地 HTTP 服务（默认 8099），SQLite 持久化自选/持仓/预警，纯分析不下单。
 
-[Unreleased]: https://github.com/atorber/dsh-hitrading/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/atorber/dsh-hitrading/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/atorber/dsh-hitrading/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/atorber/dsh-hitrading/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/atorber/dsh-hitrading/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/atorber/dsh-hitrading/compare/v1.6.0...v1.6.1
