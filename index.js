@@ -15,7 +15,7 @@ const SKILL_PATH = new URL('./skills/hitrading/SKILL.md', import.meta.url);
 const SERVER_PATH = fileURLToPath(new URL('./server.js', import.meta.url));
 
 /** Host 服务依赖。 */
-export const inject = ['tools', 'systemPrompt', 'timer', 'connection', 'llm'];
+export const inject = ['tools', 'systemPrompt', 'std:timer', 'connection', 'llm'];
 
 const DISCLAIMER =
   'HiTrading 提供的 A股行情、指标、选股与分析结果仅供研究参考，不构成任何投资建议。' +
@@ -348,9 +348,13 @@ function renderDayRecord(v) {
   const opNote = v.totalOpDayPnl != null
     ? `（不操作 ${sign(v.totalBaseDayPnl)}，操作增量 ${sign(v.totalOpDayPnl)}）`
     : '';
+  const rangeNote = v.maxDayPnl != null || v.minDayPnl != null
+    ? `日内最高 ${sign(v.maxDayPnl)}${v.maxDayPnlAt ? `（${v.maxDayPnlAt}）` : ''}，最低 ${sign(v.minDayPnl)}${v.minDayPnlAt ? `（${v.minDayPnlAt}）` : ''}。`
+    : '';
   return [
     `## 模拟仓每日盈亏已记录：${v.date}（${v.source === 'manual' ? '手动' : '自动'}）`,
     `当日盈亏：${sign(v.totalDayPnl)}${opNote}；总资产 ${v.totalAssets ?? '-'}（现金 ${v.cash ?? '-'} + 持仓市值 ${v.totalValue ?? '-'}），持仓 ${v.positions ?? 0} 只。`,
+    rangeNote,
     v.overwritten ? `当日原有记录已覆盖（旧当日盈亏 ${sign(v.prevTotalDayPnl)}）。` : '当日无历史记录，已新建。',
     '\n每个交易日 15:00 后自动记录一次；手动记录同日覆盖。模拟仓为本地记账，不构成投资建议。',
   ].join('\n');
@@ -385,6 +389,9 @@ function renderDayPnlList(v) {
   const rows = items.map((r) => [
     r.date,
     `当日盈亏 ${sign(r.totalDayPnl)}`,
+    ...(r.maxDayPnl != null || r.minDayPnl != null
+      ? [`日内最高 ${sign(r.maxDayPnl)}${r.maxDayPnlAt ? `（${r.maxDayPnlAt}）` : ''}`, `日内最低 ${sign(r.minDayPnl)}${r.minDayPnlAt ? `（${r.minDayPnlAt}）` : ''}`]
+      : []),
     ...(r.totalOpDayPnl != null ? [`不操作 ${sign(r.totalBaseDayPnl)}`, `操作增量 ${sign(r.totalOpDayPnl)}`] : []),
     `总资产 ${r.totalAssets ?? '-'}`,
     `现金 ${r.cash ?? '-'}`,
@@ -395,7 +402,7 @@ function renderDayPnlList(v) {
   if (monthlyRows.length) parts.push(`按月累计（共 ${monthlyRows.length} 个月，最近在前）：\n${monthlyRows.join('\n')}\n`);
   if (rows.length) parts.push(`每日明细：\n${rows.join('\n')}`);
   else if (v.month) parts.push(`${v.month} 暂无每日明细。`);
-  parts.push('\n记录口径：当日盈亏为该日收盘时点的账户当日盈亏合计（分段计算：昨日持仓按昨收、今日成交按成交价）；操作增量 = 当日盈亏 − 昨日持仓不操作盈亏；来源 auto=收盘自动记录，manual=手动记录。');
+  parts.push('\n记录口径：当日盈亏为该日收盘时点的账户当日盈亏合计（分段计算：昨日持仓按昨收、今日成交按成交价）；日内最高/最低取自当日 9:25–15:00 每分钟盘中采样的 totalDayPnl（含记录时点当前值）；操作增量 = 当日盈亏 − 昨日持仓不操作盈亏；来源 auto=收盘自动记录，manual=手动记录。');
   return parts.join('\n');
 }
 
@@ -1038,7 +1045,7 @@ export function apply(ctx) {
   // 11) 模拟仓
   ctx.tools.register(defineTool({
     name: 'hitrading_portfolio',
-    description: '模拟仓交易与持仓（纯本地记账，不接券商、不下真实订单）：买入/卖出按实时现价成交（可指定价格），成本价按成交订单摊薄重算（每笔成交后 成本=（累计买入−累计卖出）/当前股数，支持手动调整），带现金账户（初始 171 万）与成交流水；sync 智能对齐实盘持仓（按截图股数/成本反算补买卖流水）；查看实时市值、累计盈亏、当日盈亏（逐持仓口径：股数+当日成交+昨收/现价分段计算后求和，与现金修正无关，清仓不丢已实现盈亏）；当日清仓的持仓保留在列表（保留当日盈亏与总盈亏，持股数与市值置空），下一交易日起不再显示（当日再买入自动复活）；盘中交易时段（9:25–11:30、13:00–15:00）每分钟自动采样当日盈亏（intraday，趋势图标注最高/最低）；每日盈亏记录（交易日 15:00 后自动记录当日账户盈亏，可手动记录/覆盖）。',
+      description: '模拟仓交易与持仓（纯本地记账，不接券商、不下真实订单）：买入/卖出按实时现价成交（可指定价格），成本价按成交订单摊薄重算（每笔成交后 成本=（累计买入−累计卖出）/当前股数，支持手动调整），带现金账户（初始 171 万）与成交流水；sync 智能对齐实盘持仓（按截图股数/成本反算补买卖流水）；查看实时市值、累计盈亏、当日盈亏（逐持仓口径：股数+当日成交+昨收/现价分段计算后求和，与现金修正无关，清仓不丢已实现盈亏）；当日清仓的持仓保留在列表（保留当日盈亏与总盈亏，持股数与市值置空），下一交易日起不再显示（当日再买入自动复活）；盘中交易时段（9:25–11:30、13:00–15:00）每分钟自动采样当日盈亏（intraday，趋势图标注最高/最低）；每日盈亏记录（交易日 15:00 后自动记录当日账户盈亏及日内最高/最低，可手动记录/覆盖）。',
     parameters: {
       action: { type: 'string', required: true, enum: ['buy', 'sell', 'sentence', 'setCost', 'setCash', 'setInitial', 'sync', 'list', 'trades', 'daypnl', 'daypnlRecord', 'intraday', 'reset'], description: 'buy 买入 / sell 卖出 / sentence 一句话下单（如：买入胜宏科技500股价格145.11、卖出胜宏科技500股、清仓胜宏科技）/ setCost 调整持仓成本价 / setCash 修正可用现金（cash 目标值或 adjustment 增量）/ setInitial 修正初始资金（initial 目标值）/ sync 智能对齐实盘（按 holdings 反算补齐买卖流水，先 dryRun:true 预览）/ list 查看持仓 / trades 成交流水 / daypnl 查看每日盈亏记录 / daypnlRecord 记录（覆盖）当日盈亏 / intraday 查看盘中每分钟盈亏采样（9:25–15:00）/ reset 重置模拟仓' },
       text: { type: 'string', description: 'sentence 必填：一句话指令，如「买入胜宏科技500股价格145.11」「卖出胜宏科技500股价格145.11」「清仓胜宏科技」' },
@@ -1181,7 +1188,7 @@ export function apply(ctx) {
         ctx.logger.warn(`[HiTrading] 预警检查失败：${errMsg(e)}`);
       }
     };
-    const dispose = ctx.timer.interval(() => { void check(); }, 60_000);
+    const dispose = ctx.std.timer.interval(() => { void check(); }, 60_000);
     void check();
     return dispose;
   });
@@ -1190,7 +1197,7 @@ export function apply(ctx) {
   // 快照已存在 / 非交易日 / 采集中均直接跳过；采集失败下一分钟自动重试。
   ctx.effect(() => {
     const bjNow = () => new Date(Date.now() + (8 * 60 + new Date().getTimezoneOffset()) * 60_000);
-    const dispose = ctx.timer.interval(() => {
+    const dispose = ctx.std.timer.interval(() => {
       const d = bjNow();
       if (d.getDay() === 0 || d.getDay() === 6) return;
       const m = d.getHours() * 60 + d.getMinutes();
@@ -1209,7 +1216,7 @@ export function apply(ctx) {
   // （已有记录跳过，不覆盖手动记录；进程 15:00 前离线、收盘后启动也能补记当日收盘快照）。
   ctx.effect(() => {
     const bjNow = () => new Date(Date.now() + (8 * 60 + new Date().getTimezoneOffset()) * 60_000);
-    const dispose = ctx.timer.interval(() => {
+    const dispose = ctx.std.timer.interval(() => {
       const d = bjNow();
       if (d.getDay() === 0 || d.getDay() === 6) return;
       if (d.getHours() * 60 + d.getMinutes() < 15 * 60) return;
@@ -1224,7 +1231,7 @@ export function apply(ctx) {
   // 午休（11:31–12:59，分钟 691–779）不采样，保留 11:30 午盘收盘点与 15:00 收盘点。
   ctx.effect(() => {
     const bjNow = () => new Date(Date.now() + (8 * 60 + new Date().getTimezoneOffset()) * 60_000);
-    const dispose = ctx.timer.interval(() => {
+    const dispose = ctx.std.timer.interval(() => {
       const d = bjNow();
       if (d.getDay() === 0 || d.getDay() === 6) return;
       const m = d.getHours() * 60 + d.getMinutes();

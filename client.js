@@ -120,10 +120,12 @@ window.__ModuleLoader__.load({
 
 /* 表格：数字右对齐 + 等宽数字 */
 .htx-table{width:100%;border-collapse:collapse;font-size:12px}
-.htx-table th{position:sticky;top:0;background:var(--dsw-alias-bg-base);text-align:left;font-size:11px;font-weight:600;color:var(--dsw-alias-label-tertiary);padding:6px 8px;border-bottom:.5px solid var(--dsw-alias-border-l3);white-space:nowrap;z-index:1}
-.htx-table td{padding:5px 8px;border-bottom:.5px solid var(--dsw-alias-border-l3);white-space:nowrap;font-variant-numeric:tabular-nums}
+.htx-table th{position:sticky;top:0;background:var(--dsw-alias-bg-base);text-align:left;vertical-align:middle;font-size:11px;font-weight:600;color:var(--dsw-alias-label-tertiary);padding:6px 8px;border-bottom:.5px solid var(--dsw-alias-border-l3);white-space:nowrap;z-index:1}
+.htx-table td{padding:5px 8px;border-bottom:.5px solid var(--dsw-alias-border-l3);white-space:nowrap;vertical-align:middle;font-variant-numeric:tabular-nums}
 .htx-table tbody tr:hover td{background:var(--dsw-alias-interactive-bg-hover)}
 .htx-num{text-align:right}
+.htx-table th.htx-num{text-align:right}
+.htx-table th.htx-num+th:not(.htx-num),.htx-table td.htx-num+td:not(.htx-num){padding-left:20px}
 .htx-up{color:var(--dsw-alias-state-error-primary)}
 .htx-down{color:var(--dsw-alias-state-success-primary)}
 
@@ -166,7 +168,7 @@ window.__ModuleLoader__.load({
 .htx-tagEdBtns{display:flex;gap:6px;justify-content:flex-end}
 
 /* 表头列筛选（多选菜单） */
-.htx-thCell{display:inline-flex;align-items:center;gap:5px}
+.htx-thCell{display:inline-flex;align-items:center;gap:5px;vertical-align:middle}
 .htx-thFilter{position:relative;display:inline-flex}
 .htx-filterBtn{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border:1px solid transparent;border-radius:5px;background:0 0;color:var(--dsw-alias-label-tertiary);font-size:10px;line-height:1;cursor:pointer;padding:0}
 .htx-filterBtn:hover{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-border-l3)}
@@ -180,7 +182,7 @@ window.__ModuleLoader__.load({
 .htx-filterItemLabel{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* 可排序表头 */
-.htx-thBtn{display:inline-flex;align-items:center;gap:3px;border:none;background:0 0;padding:0;font:inherit;font-size:11px;font-weight:600;color:inherit;cursor:pointer;white-space:nowrap}
+.htx-thBtn{display:inline-flex;align-items:center;gap:3px;vertical-align:middle;border:none;background:0 0;padding:0;font:inherit;font-size:11px;font-weight:600;color:inherit;cursor:pointer;white-space:nowrap}
 .htx-thBtn:hover{color:var(--dsw-alias-label-primary)}
 .htx-thArrow{font-size:9px;line-height:1;color:var(--dsw-alias-label-tertiary)}
 .htx-thArrowOn{color:var(--dsw-alias-state-business-primary)}
@@ -3058,7 +3060,10 @@ window.__ModuleLoader__.load({
           h('p', { className: 'htx-metricLabel', style: { marginBottom: 6 } }, '成交流水（最近在前）'),
           trades.value.items?.length
             ? h('table', { className: 'htx-table' },
-                h('thead', null, h('tr', null, ['时间', '方向', '代码', '名称', '价格', '股数', '金额'].map((t) => h('th', { key: t }, t)))),
+                h('thead', null, h('tr', null, [
+                  { label: '时间' }, { label: '方向' }, { label: '代码' }, { label: '名称' },
+                  { label: '价格', align: 'right' }, { label: '股数', align: 'right' }, { label: '金额', align: 'right' },
+                ].map((c) => h('th', { key: c.label, className: c.align === 'right' ? 'htx-num' : undefined }, c.label)))),
                 h('tbody', null, trades.value.items.map((t) => h('tr', { key: t.id || t.time },
                   h('td', null, bjStamp(t.time, 16, 5) || '-'),
                   h('td', null, h('span', { className: t.side === 'buy' ? 'htx-up' : 'htx-down', style: { fontWeight: 600 } }, t.side === 'buy' ? '买入' : '卖出')),
@@ -3074,6 +3079,12 @@ window.__ModuleLoader__.load({
           const dailyRows = dv?.items ? (activeMonth ? dv.items.filter((r) => r.date.startsWith(activeMonth)) : dv.items) : [];
           const fmtSigned = (n, plusZero = true) => (n == null ? '-' : `${n > 0 || (plusZero && n === 0) ? '+' : ''}${fmt(n)}`);
           const pnlCls = (n, zeroPlain = false) => (n == null || (zeroPlain && n === 0) ? '' : n >= 0 ? 'htx-up' : 'htx-down');
+          const extremeCell = (val, at, kind) => h('td', {
+            className: `htx-num ${pnlCls(val)}`,
+            title: val == null ? '该日无盘中采样数据' : `盘中${kind} ${fmtSigned(val)}${at ? `，出现在 ${at}` : ''}`,
+          },
+            val == null ? '-' : h('div', { style: { lineHeight: 1.35 } }, fmtSigned(val)),
+            val != null && at ? h('div', { style: { fontSize: 10.5, lineHeight: 1.25, marginTop: 1, fontWeight: 400, color: 'var(--dsw-alias-label-tertiary)' } }, at) : null);
           return h('div', { style: { marginTop: 12 } },
             h('div', { className: 'htx-row', style: { marginBottom: 6 } },
               h('p', { className: 'htx-metricLabel', style: { marginBottom: 0 } }, '每日盈亏记录（交易日 15:00 后自动记录，最近在前）'),
@@ -3181,10 +3192,24 @@ window.__ModuleLoader__.load({
                     h('p', { className: 'htx-metricLabel', style: { marginBottom: 0 } }, `每日明细（${activeMonth} · ${dailyRows.length} 天）`),
                     h('button', { className: 'htx-btn htx-btnSm', onClick: () => setDailyMonth(null) }, '显示全部')) : null,
                   h('table', { className: 'htx-table' },
-                    h('thead', null, h('tr', null, ['日期', '当日盈亏', '不操作盈亏', '操作增量', '总资产', '现金', '持仓数', '来源', '记录时间'].map((t) => h('th', { key: t }, t)))),
+                    h('thead', null, h('tr', null, [
+                      { label: '日期' },
+                      { label: '当日盈亏', align: 'right' },
+                      { label: '日内最高', align: 'right' },
+                      { label: '日内最低', align: 'right' },
+                      { label: '不操作盈亏', align: 'right' },
+                      { label: '操作增量', align: 'right' },
+                      { label: '总资产', align: 'right' },
+                      { label: '现金', align: 'right' },
+                      { label: '持仓数', align: 'right' },
+                      { label: '来源' },
+                      { label: '记录时间' },
+                    ].map((c) => h('th', { key: c.label, className: c.align === 'right' ? 'htx-num' : undefined }, c.label)))),
                     h('tbody', null, dailyRows.map((r) => h('tr', { key: r.date, style: r.date === dv.today ? { fontWeight: 600 } : undefined },
                       h('td', null, r.date),
                       h('td', { className: 'htx-num ' + ((r.totalDayPnl ?? 0) >= 0 ? 'htx-up' : 'htx-down') }, r.totalDayPnl == null ? '-' : `${r.totalDayPnl >= 0 ? '+' : ''}${fmt(r.totalDayPnl)}`),
+                      extremeCell(r.maxDayPnl, r.maxDayPnlAt, '最高'),
+                      extremeCell(r.minDayPnl, r.minDayPnlAt, '最低'),
                       h('td', { className: 'htx-num ' + (r.totalBaseDayPnl == null ? '' : r.totalBaseDayPnl >= 0 ? 'htx-up' : 'htx-down') }, r.totalBaseDayPnl == null ? '-' : `${r.totalBaseDayPnl >= 0 ? '+' : ''}${fmt(r.totalBaseDayPnl)}`),
                       h('td', { className: 'htx-num ' + (r.totalOpDayPnl == null || r.totalOpDayPnl === 0 ? '' : r.totalOpDayPnl > 0 ? 'htx-up' : 'htx-down') }, r.totalOpDayPnl == null ? '-' : `${r.totalOpDayPnl > 0 ? '+' : ''}${fmt(r.totalOpDayPnl)}`),
                       h('td', { className: 'htx-num' }, fmt(r.totalAssets)),
@@ -4379,7 +4404,8 @@ POST /api
 // portfolio.daypnl
 { "ok": true, "value": { "items": [
   { "date":"2026-11-30", "cash": 92539, "totalValue": 1385843, "totalAssets": 1478382,
-    "totalPnl": -231618, "totalDayPnl": -186288, "positions": 3,
+    "totalPnl": -231618, "totalDayPnl": -186288,
+    "maxDayPnl": 8200, "maxDayPnlAt": "10:15", "minDayPnl": -5600, "minDayPnlAt": "09:41", "positions": 3,
     "recordedAt": "2026-11-30T07:01:02.000Z", "source": "auto" }
 ], "monthly": [
   { "month":"2026-11", "days":1, "pnlDays":1, "totalDayPnl":-186288, "baseDays":0, "totalBaseDayPnl":null,
@@ -4390,6 +4416,7 @@ POST /api
 
 // portfolio.daypnlRecord（手动记录回执）
 { "ok": true, "value": { "date":"2026-11-30", "totalDayPnl": -186288, "totalAssets": 1478382,
+  "maxDayPnl": 8200, "maxDayPnlAt": "10:15", "minDayPnl": -5600, "minDayPnlAt": "09:41",
   "positions": 3, "source": "manual", "overwritten": true, "prevTotalDayPnl": -186300 } }
 
 // portfolio.intraday（盘中每分钟盈亏采样，9:25–15:00）
@@ -4427,6 +4454,8 @@ POST /api
 // 初始资金 = 171 万 + 迁移建仓部分的成本合计；totalAssets = cash + totalValue。
 // 每日盈亏：交易日 15:00 后自动记录当日账户快照（date 唯一，同日手动记录覆盖；
 // source auto=收盘自动，manual=手动；记录的是时点快照，供日后复盘每日盈亏曲线）。
+// maxDayPnl/minDayPnl 为该日盘中 9:25–15:00 采样 totalDayPnl 的最高/最低值（含记录时点当前值），
+// maxDayPnlAt/minDayPnlAt 为对应 HH:mm；旧记录无采样数据时字段缺省，daypnl 列表会从 intraday 只读补齐。
 // 盘中盈亏（portfolio.intraday）：交易日 9:25–15:00 每分钟自动采样一个点（key=日期:hh:mm），
 // 含账户当日盈亏水位 water（0~100%）、waterReliable、drawdown（峰值回撤）及同口径指数对照 indexWaters
 // （hs300 沪深300 / kcb50 科创50 / cybz 创业板指，均按截至最后采样时刻的日内高低区间计算并附带 series 分时水位）；
