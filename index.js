@@ -370,6 +370,7 @@ function renderDayPnlList(v) {
   if (!items.length && !monthly.length) return `${head}暂无每日盈亏记录。交易日 15:00 后自动记录；也可手动执行 daypnlRecord 记录当日账户盈亏。`;
   const monthlyRows = monthly.map((m) => {
     const opParts = [];
+    if (m.totalMaxDayPnl != null) opParts.push(`日内最高累计 ${sign(m.totalMaxDayPnl)}${m.maxDays > 0 && m.maxDays < m.days ? `(${m.maxDays}/${m.days}天)` : ''}`);
     if (m.totalBaseDayPnl != null) opParts.push(`不操作 ${sign(m.totalBaseDayPnl)}`);
     if (m.totalOpDayPnl != null) opParts.push(`操作增量 ${sign(m.totalOpDayPnl)}${m.opDays < m.days ? `(${m.opDays}/${m.days}天)` : ''}`);
     const opNote = opParts.length ? `（${opParts.join('，')}）` : '';
@@ -402,7 +403,7 @@ function renderDayPnlList(v) {
   if (monthlyRows.length) parts.push(`按月累计（共 ${monthlyRows.length} 个月，最近在前）：\n${monthlyRows.join('\n')}\n`);
   if (rows.length) parts.push(`每日明细：\n${rows.join('\n')}`);
   else if (v.month) parts.push(`${v.month} 暂无每日明细。`);
-  parts.push('\n记录口径：当日盈亏为该日收盘时点的账户当日盈亏合计（分段计算：昨日持仓按昨收、今日成交按成交价）；日内最高/最低取自当日 9:25–15:00 每分钟盘中采样的 totalDayPnl（含记录时点当前值）；操作增量 = 当日盈亏 − 昨日持仓不操作盈亏；来源 auto=收盘自动记录，manual=手动记录。');
+  parts.push('\n记录口径：当日盈亏为该日收盘时点的账户当日盈亏合计（分段计算：昨日持仓按昨收、今日成交按成交价）；日内最高/最低取自当日 9:25–15:00 每分钟盘中采样的 totalDayPnl（含记录时点当前值）；日内最高累计 = 各交易日日内最高盈亏的直接加总（仅统计有数据的交易日，非可实现收益，仅供复盘参考）；操作增量 = 当日盈亏 − 昨日持仓不操作盈亏；来源 auto=收盘自动记录，manual=手动记录。');
   return parts.join('\n');
 }
 

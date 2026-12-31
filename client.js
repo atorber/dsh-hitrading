@@ -3106,6 +3106,7 @@ window.__ModuleLoader__.load({
                         { label: '记录天数', align: 'right' },
                         { label: '盈/亏天', align: 'right' },
                         { label: '月累计盈亏', align: 'right' },
+                        { label: '日内最高累计', align: 'right' },
                         { label: '不操作盈亏', align: 'right' },
                         { label: '操作增量', align: 'right' },
                         { label: '最佳 / 最差单日', align: 'right' },
@@ -3116,6 +3117,7 @@ window.__ModuleLoader__.load({
                         const isCur = m.month === dv.today?.slice(0, 7);
                         const hasPartialBase = m.baseDays > 0 && m.baseDays < m.days;
                         const hasPartialOp = m.opDays > 0 && m.opDays < m.days;
+                        const hasPartialMax = m.maxDays > 0 && m.maxDays < m.days;
                         const dayRangeTip = m.bestDay && m.worstDay
                           ? `最佳 ${m.bestDay.date}：${fmtSigned(m.bestDay.totalDayPnl)}\n最差 ${m.worstDay.date}：${fmtSigned(m.worstDay.totalDayPnl)}`
                           : undefined;
@@ -3133,6 +3135,14 @@ window.__ModuleLoader__.load({
                           h('td', { className: 'htx-num' }, String(m.days)),
                           h('td', { className: 'htx-num', title: m.flatDays > 0 ? `${m.winDays} 盈 / ${m.lossDays} 亏 / ${m.flatDays} 平` : undefined }, `${m.winDays ?? 0}盈 / ${m.lossDays ?? 0}亏`),
                           h('td', { className: `htx-num ${pnlCls(m.totalDayPnl)}`, style: { fontWeight: 600 }, title: dayRangeTip }, fmtSigned(m.totalDayPnl)),
+                          h('td', {
+                            className: `htx-num ${pnlCls(m.totalMaxDayPnl)}`,
+                            title: m.totalMaxDayPnl == null
+                              ? '该月无日内最高采样数据'
+                              : `各交易日日内最高盈亏之和${hasPartialMax ? `（仅 ${m.maxDays}/${m.days} 天有数据）` : ''}，非可实现收益，仅供复盘参考`,
+                          },
+                            fmtSigned(m.totalMaxDayPnl),
+                            hasPartialMax ? h('span', { className: 'htx-meta', style: { marginLeft: 4, fontSize: 10.5 } }, `(${m.maxDays}天)`) : null),
                           h('td', {
                             className: `htx-num ${pnlCls(m.totalBaseDayPnl)}`,
                             title: hasPartialBase ? `仅 ${m.baseDays}/${m.days} 天有记录，不跨口径汇总` : undefined,
@@ -3157,6 +3167,7 @@ window.__ModuleLoader__.load({
                       monthly.length > 1 ? (() => {
                         let sumDays = 0, sumWin = 0, sumLoss = 0, sumDayPnl = 0, sumPnlDays = 0;
                         let sumBase = 0, allBaseFull = true, sumOp = 0, sumOpDays = 0;
+                        let sumMax = 0, sumMaxDays = 0;
                         for (const m of monthly) {
                           sumDays += m.days || 0;
                           sumWin += m.winDays || 0;
@@ -3165,16 +3176,25 @@ window.__ModuleLoader__.load({
                           if (m.totalBaseDayPnl != null && m.baseDays === m.days && m.days > 0) sumBase += m.totalBaseDayPnl;
                           else allBaseFull = false;
                           if (m.totalOpDayPnl != null && m.opDays > 0) { sumOp += m.totalOpDayPnl; sumOpDays += m.opDays; }
+                          if (m.totalMaxDayPnl != null && m.maxDays > 0) { sumMax += m.totalMaxDayPnl; sumMaxDays += m.maxDays; }
                         }
                         const totDay = sumPnlDays > 0 ? +sumDayPnl.toFixed(2) : null;
+                        const totMax = sumMaxDays > 0 ? +sumMax.toFixed(2) : null;
                         const totBase = allBaseFull ? +sumBase.toFixed(2) : null;
                         const totOp = sumOpDays > 0 ? +sumOp.toFixed(2) : null;
+                        const partialMaxAll = sumMaxDays > 0 && sumMaxDays < sumDays;
                         const partialOpAll = sumOpDays > 0 && sumOpDays < sumDays;
                         return h('tfoot', null, h('tr', { style: { fontWeight: 600, borderTop: '1px solid var(--dsw-alias-border-l2)' } },
                           h('td', null, '全部合计'),
                           h('td', { className: 'htx-num' }, String(dv.totalDays ?? sumDays)),
                           h('td', { className: 'htx-num' }, `${sumWin}盈 / ${sumLoss}亏`),
                           h('td', { className: `htx-num ${pnlCls(totDay)}` }, fmtSigned(totDay)),
+                          h('td', {
+                            className: `htx-num ${pnlCls(totMax)}`,
+                            title: partialMaxAll ? `仅统计有日内最高数据的 ${sumMaxDays}/${sumDays} 个交易日；为各日盘中最高盈亏的直接加总，非可实现收益` : '各交易日日内最高盈亏的直接加总，非可实现收益',
+                          },
+                            fmtSigned(totMax),
+                            partialMaxAll ? h('span', { className: 'htx-meta', style: { marginLeft: 4, fontSize: 10.5, fontWeight: 400 } }, `(${sumMaxDays}天)`) : null),
                           h('td', {
                             className: `htx-num ${pnlCls(totBase)}`,
                             title: !allBaseFull ? '部分历史月份无不操作基准字段，不跨口径汇总' : undefined,
@@ -4409,6 +4429,7 @@ POST /api
     "recordedAt": "2026-11-30T07:01:02.000Z", "source": "auto" }
 ], "monthly": [
   { "month":"2026-11", "days":1, "pnlDays":1, "totalDayPnl":-186288, "baseDays":0, "totalBaseDayPnl":null,
+    "maxDays":1, "totalMaxDayPnl":8200, "baseDays":0, "totalBaseDayPnl":null,
     "opDays":0, "totalOpDayPnl":null, "winDays":0, "lossDays":1, "flatDays":0,
     "bestDay":{"date":"2026-11-30","totalDayPnl":-186288}, "worstDay":{"date":"2026-11-30","totalDayPnl":-186288},
     "endAssets":1478382, "endCash":92539, "firstDate":"2026-11-30", "lastDate":"2026-11-30" }
@@ -4455,7 +4476,9 @@ POST /api
 // 每日盈亏：交易日 15:00 后自动记录当日账户快照（date 唯一，同日手动记录覆盖；
 // source auto=收盘自动，manual=手动；记录的是时点快照，供日后复盘每日盈亏曲线）。
 // maxDayPnl/minDayPnl 为该日盘中 9:25–15:00 采样 totalDayPnl 的最高/最低值（含记录时点当前值），
-// maxDayPnlAt/minDayPnlAt 为对应 HH:mm；旧记录无采样数据时字段缺省，daypnl 列表会从 intraday 只读补齐。
+// maxDayPnlAt/minDayPnlAt 为对应 HH:mm；旧记录无采样数据时字段缺省，daypnl 的 items 与 monthly 会从 intraday 只读补齐。
+// monthly[].maxDays 为有日内最高数据的交易日数，totalMaxDayPnl = Σ 各交易日 maxDayPnl（无数据时 null）；
+// 为各日盘中最高盈亏的直接加总，非可实现收益，仅供复盘参考。
 // 盘中盈亏（portfolio.intraday）：交易日 9:25–15:00 每分钟自动采样一个点（key=日期:hh:mm），
 // 含账户当日盈亏水位 water（0~100%）、waterReliable、drawdown（峰值回撤）及同口径指数对照 indexWaters
 // （hs300 沪深300 / kcb50 科创50 / cybz 创业板指，均按截至最后采样时刻的日内高低区间计算并附带 series 分时水位）；

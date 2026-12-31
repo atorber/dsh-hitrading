@@ -19,6 +19,11 @@ git push origin main --follow-tags
 
 ## [Unreleased]
 
+- **模拟仓「按月累计」新增「日内最高累计」**：
+  - 后端（`lib/ops.js`）：`portfolio.daypnl` 的 `monthly[]` 新增 `totalMaxDayPnl`（Σ 该月各交易日 `maxDayPnl`，无数据为 `null`）与 `maxDays`（有日内最高数据的交易日数）；旧记录缺少 `maxDayPnl` 时先在全量记录上从 `intraday` 采样只读补齐，再参与月度汇总，不受 `count`/`month` 截断影响。该值为各日盘中最高盈亏的直接加总，非可实现收益，仅供复盘参考。
+  - 控制台（`client.js`）：按月累计表新增「日内最高累计」列（部分覆盖时括号标注天数，悬停说明口径），「全部合计」行同步汇总该列。
+  - Agent 文本（`index.js` `renderDayPnlList`）按月累计段落同步输出「日内最高累计」并补充口径说明；`skills/hitrading/SKILL.md`、内置 API 文档与在线文档同步。
+
 ## [1.9.0] - 2026-12-28
 
 - **兼容 DSH 0.4.0**：Timer 服务迁移到 `std:timer`，插件 `inject` 改为 `std:timer`，4 处定时器调用改用 `ctx.std.timer.interval`，修复升级 DSH 0.4.0-rc.1 后插件启动失败的问题。

@@ -6,7 +6,7 @@
 
 > 纯分析与跟踪，**不连接券商、不真实下单**；所有结论附投资风险提示，数据来自公开免费接口。
 
-仓库：[github.com/atorber/dsh-hitrading](https://github.com/atorber/dsh-hitrading) · 官网文档：[atorber.github.io/dsh-hitrading](https://atorber.github.io/dsh-hitrading/) · 包名 `@atorber/hitrading` · 当前版本 **v1.1.0**（[更新日志](https://github.com/atorber/dsh-hitrading/blob/main/CHANGELOG.md)） · MIT
+仓库：[github.com/atorber/dsh-hitrading](https://github.com/atorber/dsh-hitrading) · 官网文档：[atorber.github.io/dsh-hitrading](https://atorber.github.io/dsh-hitrading/) · 包名 `@atorber/hitrading` · 当前版本 **v1.9.0**（[更新日志](https://github.com/atorber/dsh-hitrading/blob/main/CHANGELOG.md)） · MIT
 
 ## 交互控制台（UI）
 
@@ -23,7 +23,7 @@
 | 快讯 | A股 7×24 快讯：监管/宏观/行情分类标记、监管动态提醒卡、只看自选 |
 | 公告 | 个股公告：类型分类（业绩/激励/并购/增减持/分红/融资/治理）、按代码查询、一键加自选 |
 | 微博 | 微博监控：博主筛选、互动数、已提取标记、**提取股票**（模型解析写入自选） |
-| 模拟仓 | 带 171 万现金账户的模拟交易：买入/卖出按实时现价成交（可指定价格），成本价按成交订单**摊薄重算**（可再手动改成本）+ **当日盈亏**（按成交订单分段：昨日持仓按昨收、今日成交按成交价）/累计盈亏 + **盘中盈亏趋势图**（交易时段 9:25–11:30、13:00–15:00 每分钟自动采样，标注当日最高/最低）+ 成交流水 + **每日盈亏记录**（交易日 15:00 后自动记录当日盈亏及日内最高/最低与出现时间，可手动记录/覆盖） |
+| 模拟仓 | 带 171 万现金账户的模拟交易：买入/卖出按实时现价成交（可指定价格），成本价按成交订单**摊薄重算**（可再手动改成本）+ **当日盈亏**（按成交订单分段：昨日持仓按昨收、今日成交按成交价，并给出**不操作盈亏**与**操作增量**）/累计盈亏 + **盘中盈亏趋势图**（交易时段 9:25–11:30、13:00–15:00 每分钟自动采样，标注当日最高/最低、水位与峰值回撤，可叠加沪深300/科创50/创业板指水位与持仓个股盈亏曲线）+ 成交流水 + **每日盈亏记录**（交易日 15:00 后自动记录当日盈亏及日内最高/最低与出现时间，可手动记录/覆盖；**按月累计**月累计盈亏、日内最高累计、不操作盈亏与操作增量，点击月份联动筛选每日明细） |
 | 选股 | 排序字段 + 区间过滤（市盈率/市值/涨跌幅/换手）+ 结果表 |
 | 回测 | 策略选择 + 参数 + **权益曲线图** + 收益/回撤/夏普/胜率 |
 | 预警 | 价格/涨跌幅规则增删 + 触发状态 |
@@ -45,7 +45,7 @@
 | `hitrading_limitup` | 涨停板：按连板梯队（首板/二板/三板…）查当日涨停股（封单/炸板/封板时间/行业，东财涨停看板） |
 | `hitrading_auction` | 盘前竞价：竞价异动（大幅高开/低开、竞价涨停/跌停）、四大指数竞价、涨跌家数分布、竞价量与委比（9:15–9:25 实时，9:25 定格快照，可查最近 10 个交易日） |
 | `hitrading_watchlist` | 自选股管理（持久化）+ 关注度分级 + 领域分类（大金融/消费/周期/科技）+ 多标签 |
-| `hitrading_portfolio` | 模拟仓买卖、调成本价、盘中盈亏采样与每日盈亏记录（本地记账、不接券商）：现金账户（买入不校验余额，现金可为负）+ 成交流水 + 摊薄成本 + 按成交订单分段计算的当日盈亏/累计盈亏 + 交易日交易时段（9:25–11:30、13:00–15:00）每分钟自动采样当日盈亏与逐持仓个股明细（intraday，趋势图可叠加个股曲线）+ 收盘自动记录每日盈亏及日内最高/最低（可手动记录/覆盖） |
+| `hitrading_portfolio` | 模拟仓买卖、调成本价、盘中盈亏采样与每日盈亏记录（本地记账、不接券商）：现金账户（买入不校验余额，现金可为负）+ 成交流水 + 摊薄成本 + 按成交订单分段计算的当日盈亏（含不操作盈亏/操作增量）/累计盈亏 + 交易日交易时段（9:25–11:30、13:00–15:00）每分钟自动采样当日盈亏与逐持仓个股明细（intraday，趋势图可叠加个股曲线）+ 收盘自动记录每日盈亏及日内最高/最低（可手动记录/覆盖）；`daypnl` 支持按月全量累计（月累计盈亏、日内最高累计、不操作盈亏、操作增量）与 `month` 筛选 |
 | `hitrading_weibo` | 微博监控（本地 Weibo Crawler）+ **提取股票**（模型解析写入自选） |
 | `hitrading_news` | 快讯 / 个股公告 / 龙虎榜（东方财富） |
 | `hitrading_backtest` | 内置策略回测（双均线/MACD/RSI） |
@@ -126,7 +126,7 @@ curl -o <技能目录>/hitrading/SKILL.md http://127.0.0.1:8099/skill.md
 
 ```
 index.js            # Host 入口：工具 + /api/hitrading 路由 + 定时器 + 免责声明
-client.js           # Client 入口：sidebar 图标 + 16-Tab 交互控制台
+client.js           # Client 入口：sidebar 图标 + 17-Tab 交互控制台
 server.js           # 独立本地 HTTP 服务（供外部程序/量化脚本）
 lib/ops.js          # 单一真相源：A股操作（工具/路由/独立服务共用）
 lib/auction.js      # 盘前竞价三态引擎（实时 / 定格快照 / 开盘价重建）
@@ -149,7 +149,7 @@ npm run bump -- patch     # 或 minor / major / 1.2.3
 npm run check:version     # version 格式、CHANGELOG 段落、是否低于已发布最高版本、tag 一致性
 ```
 
-发布流程：把变更写进 `CHANGELOG.md` 的 `[Unreleased]` → `npm run bump -- minor` → 提交 → `git tag -a v1.2.0 -m "v1.2.0"` → 推送 tag。`.github/workflows/release.yml` 会校验 tag 与 `package.json` 版本一致，再打包并创建 GitHub Release。
+发布流程：把变更写进 `CHANGELOG.md` 的 `[Unreleased]` → `npm run bump -- minor` → 提交 → `git tag -a v1.9.0 -m "v1.9.0"` → 推送 tag（`git push origin main --follow-tags`）。`.github/workflows/release.yml` 会校验 tag 与 `package.json` 版本一致，再打包并创建 GitHub Release；`.github/workflows/npm-publish.yml` 同时通过 Trusted Publishing（OIDC）自动发布到 npm（已发布的版本会幂等跳过，也可在 Actions 页手动触发补发）。
 
 其他自查脚本：
 
@@ -188,7 +188,7 @@ dsh plugin --profile web add dshmarket   # 需 dsh 0.2.1+
 
 或直接在 Harness 内通过 `plugin_manager` 安装（`install_bundle`，target 填 `https://github.com/atorber/dsh-hitrading`）。安装程序会自动拉取仓库、解析 `@deepseek-ai/dsh-tools` peer 依赖并应用插件补丁。
 
-要求：DeepSeek Harness ≥ 0.2.2-rc.1（peer 依赖 `@deepseek-ai/dsh-tools@>=0.2.2-rc.1 <1.0.0-0`，显式覆盖预发布版本，避免 rc 被静默排除）。
+要求：DeepSeek Harness 0.4.0 系列（已验证 0.4.0-rc.1；v1.9.0 起 Timer 服务迁移到 `std:timer`，旧版 DSH 不再兼容；peer 依赖 `@deepseek-ai/dsh-tools@>=0.2.2-rc.1 <1.0.0-0`，显式覆盖预发布版本，避免 rc 被静默排除）。
 
 ### 从本地目录安装（开发）
 
